@@ -4,11 +4,41 @@ const downloadGridLabel = document.getElementById("downloadGridLabel");
 const shareButton = document.getElementById("shareBtn");
 const shareForm = document.getElementById("shareForm");
 const selectedIdsInput = document.getElementById("selectedIds");
+const deleteSelectedButton = document.getElementById("deleteSelectedButton");
+const deleteSelectedForm = document.getElementById("deleteSelectedForm");
+const deleteSelectedIdsInput = document.getElementById("deleteSelectedIds");
 const selectedSummary = document.getElementById("selectedSummary");
 const actionStatus = document.getElementById("cardActionStatus");
 const selectAllCardsButton = document.getElementById("selectAllCardsButton");
 const selectAllCardsLabel = document.getElementById("selectAllCardsLabel");
+const groupOperationFeedback = document.getElementById("groupOperationFeedback");
 let gridDownloadRunning = false;
+
+const feedbackParams = [
+    "group_created",
+    "group_updated",
+    "group_error",
+    "group_edit_error",
+    "bulk_added",
+    "bulk_ignored",
+    "bulk_error"
+];
+const currentUrl = new URL(window.location.href);
+if (feedbackParams.some((parameter) => currentUrl.searchParams.has(parameter))) {
+    feedbackParams.forEach((parameter) => currentUrl.searchParams.delete(parameter));
+    window.history.replaceState(
+        {},
+        document.title,
+        `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`
+    );
+}
+
+if (groupOperationFeedback) {
+    window.setTimeout(() => {
+        groupOperationFeedback.classList.add("is-fading");
+        window.setTimeout(() => groupOperationFeedback.remove(), 350);
+    }, 5000);
+}
 
 function selectedCards() {
     return cardCheckboxes
@@ -31,6 +61,7 @@ function updateSelectionActions() {
     );
     downloadGridButton.disabled = count === 0 || gridDownloadRunning;
     shareButton.disabled = count === 0;
+    deleteSelectedButton.hidden = count === 0;
     downloadGridLabel.textContent = gridDownloadRunning
         ? "Preparing grid..."
         : count
@@ -191,6 +222,21 @@ shareButton.addEventListener("click", function () {
     if (!ids.length) return;
     selectedIdsInput.value = ids.join(",");
     shareForm.submit();
+});
+
+deleteSelectedButton.addEventListener("click", () => {
+    const ids = cardCheckboxes
+        .filter((checkbox) => checkbox.checked)
+        .map((checkbox) => checkbox.dataset.id);
+    if (!ids.length) return;
+
+    const cardLabel = ids.length === 1 ? "card" : "cards";
+    if (!window.confirm(`Delete ${ids.length} selected ${cardLabel}? This cannot be undone.`)) {
+        return;
+    }
+
+    deleteSelectedIdsInput.value = ids.join(",");
+    deleteSelectedForm.submit();
 });
 
 updateSelectionActions();

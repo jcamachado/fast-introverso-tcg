@@ -3,9 +3,61 @@
 {% block title %}My Profile{% endblock %}
 
 {% block custom_styles %}
+    .profile-avatar-frame {
+        position: relative;
+        width: 156px;
+        height: 156px;
+        margin-inline: auto;
+        padding: 8px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.9);
+        border-radius: 50%;
+        background: linear-gradient(145deg, #f8fbff, #b5c5e5 34%, #fff 52%, #8da3cf);
+        box-shadow:
+            0 12px 26px rgba(36, 57, 105, 0.2),
+            inset 0 2px 5px rgba(255, 255, 255, 0.95),
+            inset 0 -3px 7px rgba(39, 61, 110, 0.22);
+    }
+
+    .profile-avatar-frame::before,
+    .profile-avatar-frame::after {
+        position: absolute;
+        z-index: 1;
+        pointer-events: none;
+        content: "";
+    }
+
+    .profile-avatar-frame::before {
+        inset: 8px;
+        border-radius: 50%;
+        background: linear-gradient(
+            152deg,
+            rgba(255, 255, 255, 0.72) 0%,
+            rgba(255, 255, 255, 0.3) 26%,
+            rgba(255, 255, 255, 0.04) 51%,
+            rgba(255, 255, 255, 0.14) 100%
+        );
+    }
+
+    .profile-avatar-frame::after {
+        top: 12%;
+        left: 18%;
+        width: 64%;
+        height: 32%;
+        border-radius: 50%;
+        background: linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.76),
+            rgba(255, 255, 255, 0.08)
+        );
+        filter: blur(1px);
+        transform: rotate(-18deg);
+    }
+
     .profile-avatar {
-        width: 132px;
-        height: 132px;
+        display: block;
+        width: 100%;
+        height: 100%;
         border-radius: 50%;
         object-fit: cover;
         background: #e8edff;
@@ -36,16 +88,17 @@
 <div class="row g-4 align-items-start">
     <div class="col-lg-4">
         <section class="surface p-4 text-center" aria-label="Profile preview">
+            <div class="profile-avatar-frame mb-3">
             {% if user.profile_image_path %}
             <img
                 id="profileAvatarPreview"
-                class="profile-avatar mb-3"
+                class="profile-avatar"
                 src="/static/{{ user.profile_image_path }}"
                 alt="Profile photo"
             >
             <div
                 id="profileAvatarFallback"
-                class="profile-avatar profile-avatar-fallback mx-auto mb-3 d-none"
+                class="profile-avatar profile-avatar-fallback d-none"
                 aria-hidden="true"
             >
                 <i class="bi bi-person-fill"></i>
@@ -53,17 +106,18 @@
             {% else %}
             <img
                 id="profileAvatarPreview"
-                class="profile-avatar mb-3 d-none"
+                class="profile-avatar d-none"
                 alt="Profile photo preview"
             >
             <div
                 id="profileAvatarFallback"
-                class="profile-avatar profile-avatar-fallback mx-auto mb-3"
+                class="profile-avatar profile-avatar-fallback"
                 aria-hidden="true"
             >
                 <i class="bi bi-person-fill"></i>
             </div>
             {% endif %}
+            </div>
 
             <h2 id="profileNamePreview" class="h5 mb-1">
                 {{ user.display_name or user.username }}

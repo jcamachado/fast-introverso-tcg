@@ -47,6 +47,7 @@ class CardGroup(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(50), nullable=False)
+    description = Column(String(300), nullable=True)
     color = Column(String(7), nullable=False, default="#475569", server_default="#475569")
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

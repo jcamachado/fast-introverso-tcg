@@ -45,18 +45,27 @@ app = FastAPI(title="TCG Collection Manager")
 logger = logging.getLogger(__name__)
 
 CARD_GROUP_COLORS = (
-    {"name": "Red", "value": "#B91C1C"},
-    {"name": "Orange", "value": "#C2410C"},
-    {"name": "Amber", "value": "#A16207"},
-    {"name": "Green", "value": "#15803D"},
-    {"name": "Teal", "value": "#0F766E"},
-    {"name": "Blue", "value": "#0369A1"},
-    {"name": "Indigo", "value": "#4338CA"},
-    {"name": "Purple", "value": "#7E22CE"},
-    {"name": "Pink", "value": "#BE185D"},
-    {"name": "Slate", "value": "#475569"},
+    {"name": "Red", "value": "#B91C1C", "text_color": "#FFFFFF"},
+    {"name": "Orange", "value": "#C2410C", "text_color": "#FFFFFF"},
+    {"name": "Amber", "value": "#A16207", "text_color": "#FFFFFF"},
+    {"name": "Green", "value": "#15803D", "text_color": "#FFFFFF"},
+    {"name": "Teal", "value": "#0F766E", "text_color": "#FFFFFF"},
+    {"name": "Blue", "value": "#0369A1", "text_color": "#FFFFFF"},
+    {"name": "Indigo", "value": "#4338CA", "text_color": "#FFFFFF"},
+    {"name": "Purple", "value": "#7E22CE", "text_color": "#FFFFFF"},
+    {"name": "Pink", "value": "#BE185D", "text_color": "#FFFFFF"},
+    {"name": "Slate", "value": "#475569", "text_color": "#FFFFFF"},
+    {"name": "Light Red", "value": "#FECACA", "text_color": "#7F1D1D"},
+    {"name": "Light Orange", "value": "#FED7AA", "text_color": "#7C2D12"},
+    {"name": "Light Yellow", "value": "#FEF08A", "text_color": "#713F12"},
+    {"name": "Light Green", "value": "#BBF7D0", "text_color": "#14532D"},
+    {"name": "Light Blue", "value": "#BFDBFE", "text_color": "#1E3A8A"},
+    {"name": "Light Purple", "value": "#DDD6FE", "text_color": "#4C1D95"},
 )
 CARD_GROUP_COLOR_VALUES = {color["value"] for color in CARD_GROUP_COLORS}
+CARD_GROUP_TEXT_COLORS = {
+    color["value"]: color["text_color"] for color in CARD_GROUP_COLORS
+}
 
 # Static files
 os.makedirs("static/uploads", exist_ok=True)
@@ -122,6 +131,18 @@ async def startup():
                 )
 
         await conn.run_sync(add_missing_card_group_color)
+
+        def add_missing_card_group_description(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("card_groups")
+            }
+            if "description" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE card_groups ADD COLUMN description VARCHAR(300)"
+                )
+
+        await conn.run_sync(add_missing_card_group_description)
 
 # ====== AUTH ROUTES ======
 
@@ -323,7 +344,10 @@ async def list_cards(
     request: Request, 
     group_id: Optional[str] = None,
     group_created: bool = False,
+    group_updated: bool = False,
     group_error: Optional[str] = None,
+    edit_group: bool = False,
+    group_edit_error: Optional[str] = None,
     bulk_added: int = 0,
     bulk_ignored: int = 0,
     bulk_error: Optional[str] = None,
@@ -355,9 +379,13 @@ async def list_cards(
             "cards": cards,
             "groups": groups,
             "group_colors": CARD_GROUP_COLORS,
+            "group_color_text": CARD_GROUP_TEXT_COLORS,
             "selected_group": selected_group,
             "group_created": group_created,
+            "group_updated": group_updated,
             "group_error": group_error,
+            "edit_group": edit_group,
+            "group_edit_error": group_edit_error,
             "bulk_added": bulk_added,
             "bulk_ignored": bulk_ignored,
             "bulk_error": bulk_error,
@@ -368,13 +396,17 @@ async def list_cards(
 @app.post("/cards/groups")
 async def create_card_group(
     group_name: str = Form(...),
+    description: Optional[str] = Form(None),
     color: str = Form(...),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     group_name = group_name.strip()
+    description = description.strip() if description else None
     if not group_name or len(group_name) > 50:
         return RedirectResponse("/cards?group_error=invalid", status_code=303)
+    if description and len(description) > 300:
+        return RedirectResponse("/cards?group_error=description", status_code=303)
     if color not in CARD_GROUP_COLOR_VALUES:
         return RedirectResponse("/cards?group_error=color", status_code=303)
 
@@ -387,7 +419,12 @@ async def create_card_group(
     if existing_group.scalar_one_or_none() is not None:
         return RedirectResponse("/cards?group_error=duplicate", status_code=303)
 
-    group = CardGroup(name=group_name, color=color, owner_id=current_user.id)
+    group = CardGroup(
+        name=group_name,
+        description=description or None,
+        color=color,
+        owner_id=current_user.id,
+    )
     db.add(group)
     try:
         await db.commit()
@@ -398,6 +435,51 @@ async def create_card_group(
     await db.refresh(group)
     return RedirectResponse(
         f"/cards?group_id={group.id}&group_created=true",
+        status_code=303
+    )
+
+@app.post("/cards/groups/{group_id}/edit")
+async def edit_card_group(
+    group_id: int,
+    group_name: str = Form(...),
+    description: Optional[str] = Form(None),
+    color: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    group = await get_owned_card_group(db, current_user.id, str(group_id))
+    group_name = group_name.strip()
+    description = description.strip() if description else None
+    edit_url = f"/cards?group_id={group.id}&edit_group=true"
+
+    if not group_name or len(group_name) > 50:
+        return RedirectResponse(f"{edit_url}&group_edit_error=invalid", status_code=303)
+    if description and len(description) > 300:
+        return RedirectResponse(f"{edit_url}&group_edit_error=description", status_code=303)
+    if color not in CARD_GROUP_COLOR_VALUES:
+        return RedirectResponse(f"{edit_url}&group_edit_error=color", status_code=303)
+
+    duplicate = await db.execute(
+        select(CardGroup.id).where(
+            CardGroup.owner_id == current_user.id,
+            CardGroup.name == group_name,
+            CardGroup.id != group.id,
+        )
+    )
+    if duplicate.scalar_one_or_none() is not None:
+        return RedirectResponse(f"{edit_url}&group_edit_error=duplicate", status_code=303)
+
+    group.name = group_name
+    group.description = description or None
+    group.color = color
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return RedirectResponse(f"{edit_url}&group_edit_error=duplicate", status_code=303)
+
+    return RedirectResponse(
+        f"/cards?group_id={group.id}&group_updated=true",
         status_code=303
     )
 
@@ -858,6 +940,40 @@ async def delete_card(
     await db.commit()
     
     return RedirectResponse(url="/cards", status_code=303)
+
+@app.post("/cards/delete-selected")
+async def delete_selected_cards(
+    selected_ids: str = Form(...),
+    group_id: Optional[str] = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    try:
+        card_ids = {int(value) for value in selected_ids.split(",") if value.strip()}
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="Invalid selected card IDs.") from error
+    if not card_ids:
+        raise HTTPException(status_code=422, detail="Select at least one card to delete.")
+
+    group = await get_owned_card_group(db, current_user.id, group_id)
+    result = await db.execute(
+        select(Card).where(
+            Card.id.in_(card_ids),
+            Card.owner_id == current_user.id,
+        )
+    )
+    cards = result.scalars().all()
+    if len(cards) != len(card_ids):
+        raise HTTPException(status_code=404, detail="One or more cards were not found.")
+
+    for card in cards:
+        if card.picture_path and os.path.exists(f"static/{card.picture_path}"):
+            os.remove(f"static/{card.picture_path}")
+        await db.delete(card)
+    await db.commit()
+
+    destination = f"/cards?group_id={group.id}" if group else "/cards"
+    return RedirectResponse(url=destination, status_code=303)
 
 
 # app/main.py - Add these routes

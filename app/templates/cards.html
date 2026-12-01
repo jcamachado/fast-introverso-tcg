@@ -4,6 +4,129 @@
 {% block title %}My Cards{% endblock %}
 
 {% block custom_styles %}
+    .main-content {
+        padding-top: 1.25rem !important;
+        padding-bottom: 2rem !important;
+    }
+
+    .cards-page-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .cards-page-header h1 {
+        margin: 0;
+        font-size: 1.75rem;
+    }
+
+    .cards-header-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .cards-control-layout {
+        display: grid;
+        grid-template-columns: minmax(320px, 0.9fr) minmax(0, 1fr);
+        align-items: center;
+        gap: 1.25rem;
+    }
+
+    .group-filter-panel {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .selection-actions {
+        display: flex;
+        grid-column: 2;
+        grid-row: 1;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.35rem;
+    }
+
+    .selection-status {
+        align-self: stretch;
+        min-width: 0;
+        text-align: right;
+    }
+
+    .selected-count-row {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.4rem;
+        min-height: 1.5rem;
+    }
+
+    .selection-action-buttons {
+        display: flex;
+        align-self: stretch;
+        order: -1;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 0.5rem;
+    }
+
+    .group-filter-heading {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+
+    .group-current-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        white-space: nowrap;
+    }
+
+    .group-outcome-icon {
+        font-size: 1rem;
+    }
+
+    .group-operation-feedback {
+        overflow: hidden;
+        max-height: 3rem;
+        transition: opacity 0.35s ease, max-height 0.35s ease;
+    }
+
+    .group-operation-feedback.is-fading {
+        max-height: 0;
+        margin-block: 0 !important;
+        opacity: 0;
+    }
+
+    @media (max-width: 767.98px) {
+        .cards-page-header {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .cards-control-layout {
+            grid-template-columns: 1fr;
+        }
+
+        .group-filter-panel {
+            grid-column: 1;
+            grid-row: 1;
+        }
+
+        .selection-actions {
+            grid-column: 1;
+            grid-row: 2;
+        }
+    }
+
     .card-grid {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -69,6 +192,13 @@
         place-items: center;
     }
 
+    .card-group-badge {
+        max-width: 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .group-color-choice {
         display: inline-flex;
         padding: 4px;
@@ -103,9 +233,24 @@
         border-radius: 50%;
         background-color: var(--group-color);
     }
+
+    .selected-group-description {
+        white-space: pre-line;
+    }
+
+    {% if selected_group %}
+    body {
+        background:
+            radial-gradient(circle at top right, rgba(255, 255, 255, 0.35), transparent 34rem),
+            linear-gradient(rgba(244, 246, 251, 0.82), rgba(244, 246, 251, 0.82)),
+            {{ selected_group.color }};
+    }
+    {% endif %}
 {% endblock %}
 
 {% block content %}
+    {% set operation_succeeded = group_created or group_updated or bulk_added > 0 %}
+    {% set operation_failed = group_error or group_edit_error or bulk_error %}
     <!-- <title>My Cards</title>
     <style>
         body { font-family: Arial, sans-serif; max-width: 1200px; margin: 0 auto; padding: 20px; }
@@ -124,84 +269,230 @@
     </style>
 </head>
 <body> -->
-    <h1>My Cards</h1>
-    <div class="d-flex gap-2 flex-wrap">
-        <a href="/home" class="btn btn-outline-secondary">
-            <i class="bi bi-arrow-left"></i>
-            Home
-        </a>
-
-        <a
-            href="/cards/create{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
-            class="btn btn-primary"
-        >
-            <i class="bi bi-plus-circle"></i>
-            Add Detailed Card
-        </a>
-        <a
-            href="/cards/add-images{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
-            class="btn btn-outline-primary"
-        >
-            <i class="bi bi-images me-1"></i>
-            Add Cards from Images
-        </a>
-        <button
-            class="btn btn-outline-primary"
-            type="button"
-            data-bs-toggle="collapse"
-            data-bs-target="#groupCreationPanel"
-            aria-expanded="{% if group_error %}true{% else %}false{% endif %}"
-            aria-controls="groupCreationPanel"
-        >
-            <i class="bi bi-folder-plus me-1"></i>
-            Create Group
-        </button>
-    </div>
-
-    {% if group_created %}
-    <div class="alert alert-success mt-3" role="status">Group created. It is ready for cards.</div>
-    {% elif bulk_error == "no-valid-images" %}
-    <div class="alert alert-danger mt-3" role="alert">
-        No supported images were added. Ignored {{ bulk_ignored }} file{% if bulk_ignored != 1 %}s{% endif %}.
-        Choose JPEG, PNG, or WebP images.
-    </div>
-    {% elif bulk_error == "save-failed" %}
-    <div class="alert alert-danger mt-3" role="alert">
-        Could not save the selected images. No cards were added; please try again.
-    </div>
-    {% elif bulk_added %}
-    <div class="alert alert-success mt-3" role="status">
-        Added {{ bulk_added }} card{% if bulk_added != 1 %}s{% endif %} from images.
-        {% if bulk_ignored %}
-        Ignored {{ bulk_ignored }} unsupported file{% if bulk_ignored != 1 %}s{% endif %}.
-        {% endif %}
-    </div>
-    {% elif group_error == "duplicate" %}
-    <div class="alert alert-danger mt-3" role="alert">You already have a group with that name.</div>
-    {% elif group_error == "invalid" %}
-    <div class="alert alert-danger mt-3" role="alert">Enter a group name of 1 to 50 characters.</div>
-    {% elif group_error == "color" %}
-    <div class="alert alert-danger mt-3" role="alert">Choose one of the available group colors.</div>
-    {% endif %}
-
-    <div class="surface p-3 mt-3">
-        <form method="get" action="/cards" class="group-filter">
-            <label for="groupFilter" class="form-label">Filter by group</label>
-            <select
-                id="groupFilter"
-                name="group_id"
-                class="form-select"
-                onchange="this.form.submit()"
+    <div class="cards-page-header">
+        <h1>My Cards</h1>
+        <div class="cards-header-actions">
+            <a href="/home" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left"></i>
+                Home
+            </a>
+            <a
+                href="/cards/create{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
+                class="btn btn-primary"
             >
-                <option value="">All cards</option>
-                {% for group in groups %}
-                <option
-                    value="{{ group.id }}"
-                    {% if selected_group and selected_group.id == group.id %}selected{% endif %}
-                >{{ group.name }}</option>
-                {% endfor %}
-            </select>
-        </form>
+                <i class="bi bi-plus-circle"></i>
+                Add Detailed Card
+            </a>
+            <a
+                href="/cards/add-images{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
+                class="btn btn-outline-primary"
+            >
+                <i class="bi bi-images me-1"></i>
+                Add Cards from Images
+            </a>
+            <button
+                class="btn btn-outline-primary"
+                type="button"
+                data-bs-toggle="collapse"
+                data-bs-target="#groupCreationPanel"
+                aria-expanded="{% if group_error %}true{% else %}false{% endif %}"
+                aria-controls="groupCreationPanel"
+            >
+                <i class="bi bi-folder-plus me-1"></i>
+                Create Group
+            </button>
+        </div>
+    </div>
+
+    <div class="surface p-3 mt-2 cards-control-layout">
+        <div class="selection-actions">
+            <div class="selection-status">
+                <div class="selected-count-row">
+                    {% if operation_failed %}
+                    <i class="bi bi-exclamation-circle-fill text-danger group-outcome-icon" title="Action failed" aria-label="Action failed"></i>
+                    {% elif operation_succeeded %}
+                    <i class="bi bi-check-circle-fill text-success group-outcome-icon" title="Action succeeded" aria-label="Action succeeded"></i>
+                    {% endif %}
+                    <span id="selectedSummary" class="text-muted" role="status" aria-live="polite">
+                        0 cards selected
+                    </span>
+                </div>
+                {% if operation_failed or operation_succeeded %}
+                <div
+                    id="groupOperationFeedback"
+                    class="group-operation-feedback small mt-1 {% if operation_failed %}text-danger{% else %}text-success{% endif %}"
+                    role="{% if operation_failed %}alert{% else %}status{% endif %}"
+                    aria-live="polite"
+                >
+                    {% if group_edit_error == "duplicate" or group_error == "duplicate" %}
+                    You already have a group with that name.
+                    {% elif group_edit_error == "invalid" or group_error == "invalid" %}
+                    Enter a group name of 1 to 50 characters.
+                    {% elif group_edit_error == "color" or group_error == "color" %}
+                    Choose one of the available group colors.
+                    {% elif group_edit_error == "description" or group_error == "description" %}
+                    Group description must be 300 characters or fewer.
+                    {% elif bulk_error == "no-valid-images" %}
+                    No supported images were added. Ignored {{ bulk_ignored }} file{% if bulk_ignored != 1 %}s{% endif %}; choose JPEG, PNG, or WebP.
+                    {% elif bulk_error == "save-failed" %}
+                    Could not save the selected images. No cards were added; please try again.
+                    {% elif group_created %}
+                    Group created. It is ready for cards.
+                    {% elif group_updated %}
+                    Group updated.
+                    {% elif bulk_added %}
+                    Added {{ bulk_added }} card{% if bulk_added != 1 %}s{% endif %} from images.{% if bulk_ignored %} Ignored {{ bulk_ignored }} unsupported file{% if bulk_ignored != 1 %}s{% endif %}.{% endif %}
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+            <div class="selection-action-buttons">
+                <button
+                    id="selectAllCardsButton"
+                    class="btn btn-outline-secondary"
+                    type="button"
+                    title="Select all cards currently shown"
+                    aria-label="Select all cards currently shown by the group filter"
+                >
+                    <i class="bi bi-check2-all me-1"></i>
+                    <span id="selectAllCardsLabel">Select All</span>
+                </button>
+                <button id="downloadGridButton" class="btn btn-outline-success" type="button" disabled>
+                    <i class="bi bi-grid-3x3 me-1"></i>
+                    <span id="downloadGridLabel">Download grid</span>
+                </button>
+                <form id="shareForm" method="post" action="/cards/share" class="m-0">
+                    <input type="hidden" name="selected_ids" id="selectedIds">
+                    <button type="button" id="shareBtn" class="btn btn-success" disabled>
+                        <i class="bi bi-share me-1"></i>
+                        Share selected
+                    </button>
+                </form>
+                <form id="deleteSelectedForm" method="post" action="/cards/delete-selected" class="m-0">
+                    <input type="hidden" name="selected_ids" id="deleteSelectedIds">
+                    {% if selected_group %}
+                    <input type="hidden" name="group_id" value="{{ selected_group.id }}">
+                    {% endif %}
+                    <button
+                        id="deleteSelectedButton"
+                        type="button"
+                        class="btn btn-outline-danger"
+                        hidden
+                    >
+                        <i class="bi bi-trash me-1"></i>
+                        Delete Selected
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="group-filter-panel">
+            <div class="group-filter-heading">
+                <label
+                    class="form-label mb-0"
+                    for="{% if selected_group and edit_group %}groupName{% else %}groupFilter{% endif %}"
+                >
+                    {% if selected_group and edit_group %}Group name{% else %}Filter by group{% endif %}
+                </label>
+                <span class="group-current-state">
+                    {% if selected_group %}
+                    <span class="group-color-dot" style="--group-color: {{ selected_group.color }}"></span>
+                    <strong>{{ selected_group.name }}</strong>
+                    {% else %}
+                    <strong>All cards</strong>
+                    {% endif %}
+                </span>
+            </div>
+
+            {% if selected_group and edit_group %}
+            <form
+                method="post"
+                action="/cards/groups/{{ selected_group.id }}/edit"
+                class="group-filter mb-0"
+            >
+                <input
+                    id="groupName"
+                    name="group_name"
+                    class="form-control"
+                    type="text"
+                    maxlength="50"
+                    value="{{ selected_group.name }}"
+                    required
+                >
+                <label for="groupDescription" class="form-label mt-2">Group description</label>
+                <textarea
+                    id="groupDescription"
+                    name="description"
+                    class="form-control"
+                    rows="2"
+                    maxlength="300"
+                    placeholder="Optional description (up to 300 characters)"
+                >{{ selected_group.description or '' }}</textarea>
+                <fieldset class="mt-2 mb-2">
+                    <legend class="form-label fs-6 mb-1">Group color</legend>
+                    <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Group color">
+                        {% for color in group_colors %}
+                        <label class="group-color-choice" title="{{ color.name }}">
+                            <input
+                                class="visually-hidden"
+                                type="radio"
+                                name="color"
+                                value="{{ color.value }}"
+                                aria-label="{{ color.name }}"
+                                {% if selected_group.color == color.value %}checked{% endif %}
+                                required
+                            >
+                            <span
+                                class="group-color-swatch"
+                                style="--group-color: {{ color.value }}"
+                            ></span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="bi bi-check2 me-1"></i>
+                    Confirm Edit
+                </button>
+                <a href="/cards?group_id={{ selected_group.id }}" class="btn btn-outline-secondary btn-sm">
+                    Cancel
+                </a>
+            </form>
+            {% else %}
+            <form method="get" action="/cards" class="mb-0">
+                <div class="d-flex align-items-center gap-2">
+                    <select
+                        id="groupFilter"
+                        name="group_id"
+                        class="form-select"
+                        onchange="this.form.submit()"
+                    >
+                        <option value="">All cards</option>
+                        {% for group in groups %}
+                        <option
+                            value="{{ group.id }}"
+                            {% if selected_group and selected_group.id == group.id %}selected{% endif %}
+                        >{{ group.name }}</option>
+                        {% endfor %}
+                    </select>
+                    {% if selected_group %}
+                    <a
+                        href="/cards?group_id={{ selected_group.id }}&edit_group=true"
+                        class="btn btn-outline-secondary flex-shrink-0"
+                        title="Edit group"
+                        aria-label="Edit group {{ selected_group.name }}"
+                    >
+                        <i class="bi bi-pencil"></i>
+                    </a>
+                    {% endif %}
+                </div>
+            </form>
+            {% if selected_group and selected_group.description %}
+            <p class="selected-group-description text-muted mt-1 mb-0">{{ selected_group.description }}</p>
+            {% endif %}
+            {% endif %}
+
+        </div>
     </div>
 
     <div
@@ -226,6 +517,17 @@
                     placeholder="Enter a group name"
                     required
                 >
+            </div>
+            <div class="mb-3">
+                <label for="newGroupDescription" class="form-label">Group description</label>
+                <textarea
+                    id="newGroupDescription"
+                    name="description"
+                    class="form-control"
+                    rows="3"
+                    maxlength="300"
+                    placeholder="Optional description (up to 300 characters)"
+                ></textarea>
             </div>
             <fieldset class="mb-3">
                 <legend class="form-label fs-6">Group color</legend>
@@ -256,39 +558,6 @@
         </form>
     </div>
 
-    {% if selected_group %}
-    <p class="mt-3 mb-0">
-        <span class="group-color-dot" style="--group-color: {{ selected_group.color }}"></span>
-        Filtering by <strong>{{ selected_group.name }}</strong>
-    </p>
-    {% endif %}
-    
-    <div class="surface p-3 mt-3 d-flex flex-wrap align-items-center gap-2">
-        <span id="selectedSummary" class="text-muted me-auto" role="status" aria-live="polite">
-            0 cards selected
-        </span>
-        <button
-            id="selectAllCardsButton"
-            class="btn btn-outline-secondary"
-            type="button"
-            title="Select all cards currently shown"
-            aria-label="Select all cards currently shown by the group filter"
-        >
-            <i class="bi bi-check2-all me-1"></i>
-            <span id="selectAllCardsLabel">Select All</span>
-        </button>
-        <button id="downloadGridButton" class="btn btn-outline-success" type="button" disabled>
-            <i class="bi bi-grid-3x3 me-1"></i>
-            <span id="downloadGridLabel">Download grid</span>
-        </button>
-        <form id="shareForm" method="post" action="/cards/share" class="m-0">
-            <input type="hidden" name="selected_ids" id="selectedIds">
-            <button type="button" id="shareBtn" class="btn btn-success" disabled>
-                <i class="bi bi-share me-1"></i>
-                Share selected
-            </button>
-        </form>
-    </div>
     <div id="cardActionStatus" class="alert d-none mt-3" role="status" aria-live="polite"></div>
     
     <div class="card-grid">
@@ -306,6 +575,14 @@
                     data-id="{{ card.id }}"
                     aria-label="Select {{ card.name }}"
                 >
+                {% if card.group %}
+                <span
+                    class="badge rounded-pill card-group-badge"
+                    style="background-color: {{ card.group.color }}; color: {{ group_color_text[card.group.color] }}"
+                    title="{{ card.group.name }}"
+                    aria-label="Group: {{ card.group.name }}"
+                >{{ card.group.name }}</span>
+                {% endif %}
                 <a
                     href="/cards/edit/{{ card.id }}"
                     class="btn btn-sm btn-outline-primary card-icon-action"
@@ -340,14 +617,6 @@
             <p><strong>Variant:</strong> {{ card.variant or 'N/A' }}</p>
             <p><strong>Collection:</strong> {{ card.collection_name or 'N/A' }}</p>
             <p><strong>Number:</strong> {{ card.number or 'N/A' }}</p>
-            {% if card.group %}
-            <p>
-                <strong>Group:</strong>
-                <span class="badge rounded-pill" style="background-color: {{ card.group.color }}">
-                    {{ card.group.name }}
-                </span>
-            </p>
-            {% endif %}
             <p><strong>Quantity:</strong> {{ card.quantity }}</p>
             <p><strong>Value:</strong> ${{ "%.2f"|format(card.value) }}</p>
         </div>
