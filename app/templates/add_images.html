@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Add Cards from Images{% endblock %}
+
+{% block content %}
+    <h1>Add Cards from Images</h1>
+    <div class="surface p-4">
+        <p class="text-muted">
+            Select one or more images to upload immediately. Unsupported formats are ignored.
+            Each card starts with its filename as the name; you can add more details later.
+        </p>
+
+        <form id="addImagesForm" method="post" action="/cards/add-images" enctype="multipart/form-data">
+            <div class="mb-3">
+                <label for="cardImages" class="form-label">Card images</label>
+                <input
+                    id="cardImages"
+                    class="form-control"
+                    type="file"
+                    name="pictures"
+                    accept="image/*"
+                    multiple
+                    required
+                >
+                <div id="imageSelectionStatus" class="form-text" role="status" aria-live="polite">
+                    Choose JPEG, PNG, or WebP images. Upload starts when files are selected.
+                </div>
+            </div>
+
+            <div class="mb-3">
+                <label for="cardGroup" class="form-label">Group</label>
+                <select id="cardGroup" class="form-select" name="group_id">
+                    <option value="">No group</option>
+                    {% for group in groups %}
+                    <option
+                        value="{{ group.id }}"
+                        {% if selected_group and selected_group.id == group.id %}selected{% endif %}
+                    >{{ group.name }}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">
+                    Every card created from the selected images will be assigned to this group.
+                </div>
+            </div>
+
+            <a
+                href="/cards{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
+                class="btn btn-outline-secondary"
+            >Cancel</a>
+        </form>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const addImagesForm = document.getElementById("addImagesForm");
+    const cardImages = document.getElementById("cardImages");
+    const imageSelectionStatus = document.getElementById("imageSelectionStatus");
+
+    cardImages.addEventListener("change", () => {
+        const count = cardImages.files.length;
+        if (!count) return;
+        imageSelectionStatus.textContent =
+            `Uploading ${count} image${count === 1 ? "" : "s"}... Unsupported formats will be ignored.`;
+        addImagesForm.requestSubmit();
+    });
+</script>
+{% endblock %}

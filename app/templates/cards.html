@@ -14,8 +14,16 @@
     .card-item {
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 1rem;
+        padding: 0.75rem;
         background: var(--surface);
+    }
+
+    .card-item h3 {
+        margin: 0.6rem 0 0.35rem;
+    }
+
+    .card-item p {
+        margin-bottom: 0.3rem;
     }
 
     .card-item > img,
@@ -32,10 +40,68 @@
         color: var(--muted);
     }
 
-    .card-item .actions {
+    .card-top-actions {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
+        justify-content: flex-end;
+        gap: 0.35rem;
+        margin-bottom: 0.35rem;
+    }
+
+    .card-item .select-checkbox {
+        width: 1.15rem;
+        height: 1.15rem;
+        margin: 0 auto 0 0.15rem;
+        border: 2px solid #49566b;
+        cursor: pointer;
+    }
+
+    .card-item .select-checkbox:checked {
+        border-color: var(--brand-dark);
+        background-color: var(--brand);
+    }
+
+    .card-icon-action {
+        display: inline-grid;
+        width: 2rem;
+        height: 2rem;
+        padding: 0;
+        place-items: center;
+    }
+
+    .group-color-choice {
+        display: inline-flex;
+        padding: 4px;
+        cursor: pointer;
+    }
+
+    .group-filter {
+        max-width: 480px;
+    }
+
+    .group-color-swatch {
+        display: block;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background-color: var(--group-color);
+        outline: 1px solid var(--border);
+        outline-offset: 1px;
+    }
+
+    .group-color-choice input:checked + .group-color-swatch,
+    .group-color-choice input:focus-visible + .group-color-swatch {
+        outline: 3px solid var(--ink);
+        outline-offset: 3px;
+    }
+
+    .group-color-dot {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        margin-right: 0.4rem;
+        border-radius: 50%;
+        background-color: var(--group-color);
     }
 {% endblock %}
 
@@ -59,22 +125,158 @@
 </head>
 <body> -->
     <h1>My Cards</h1>
-    <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+    <div class="d-flex gap-2 flex-wrap">
         <a href="/home" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left"></i>
             Home
         </a>
 
-        <a href="/cards/create" class="btn btn-primary">
+        <a
+            href="/cards/create{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
+            class="btn btn-primary"
+        >
             <i class="bi bi-plus-circle"></i>
-            Add New
+            Add Detailed Card
         </a>
+        <a
+            href="/cards/add-images{% if selected_group %}?group_id={{ selected_group.id }}{% endif %}"
+            class="btn btn-outline-primary"
+        >
+            <i class="bi bi-images me-1"></i>
+            Add Cards from Images
+        </a>
+        <button
+            class="btn btn-outline-primary"
+            type="button"
+            data-bs-toggle="collapse"
+            data-bs-target="#groupCreationPanel"
+            aria-expanded="{% if group_error %}true{% else %}false{% endif %}"
+            aria-controls="groupCreationPanel"
+        >
+            <i class="bi bi-folder-plus me-1"></i>
+            Create Group
+        </button>
     </div>
+
+    {% if group_created %}
+    <div class="alert alert-success mt-3" role="status">Group created. It is ready for cards.</div>
+    {% elif bulk_error == "no-valid-images" %}
+    <div class="alert alert-danger mt-3" role="alert">
+        No supported images were added. Ignored {{ bulk_ignored }} file{% if bulk_ignored != 1 %}s{% endif %}.
+        Choose JPEG, PNG, or WebP images.
+    </div>
+    {% elif bulk_error == "save-failed" %}
+    <div class="alert alert-danger mt-3" role="alert">
+        Could not save the selected images. No cards were added; please try again.
+    </div>
+    {% elif bulk_added %}
+    <div class="alert alert-success mt-3" role="status">
+        Added {{ bulk_added }} card{% if bulk_added != 1 %}s{% endif %} from images.
+        {% if bulk_ignored %}
+        Ignored {{ bulk_ignored }} unsupported file{% if bulk_ignored != 1 %}s{% endif %}.
+        {% endif %}
+    </div>
+    {% elif group_error == "duplicate" %}
+    <div class="alert alert-danger mt-3" role="alert">You already have a group with that name.</div>
+    {% elif group_error == "invalid" %}
+    <div class="alert alert-danger mt-3" role="alert">Enter a group name of 1 to 50 characters.</div>
+    {% elif group_error == "color" %}
+    <div class="alert alert-danger mt-3" role="alert">Choose one of the available group colors.</div>
+    {% endif %}
+
+    <div class="surface p-3 mt-3">
+        <form method="get" action="/cards" class="group-filter">
+            <label for="groupFilter" class="form-label">Filter by group</label>
+            <select
+                id="groupFilter"
+                name="group_id"
+                class="form-select"
+                onchange="this.form.submit()"
+            >
+                <option value="">All cards</option>
+                {% for group in groups %}
+                <option
+                    value="{{ group.id }}"
+                    {% if selected_group and selected_group.id == group.id %}selected{% endif %}
+                >{{ group.name }}</option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+
+    <div
+        id="groupCreationPanel"
+        class="collapse{% if group_error %} show{% endif %} mt-3"
+    >
+        <form
+            method="post"
+            action="/cards/groups"
+            class="surface p-3"
+            aria-labelledby="groupCreationHeading"
+        >
+            <h2 id="groupCreationHeading" class="h5 mb-3">Create an empty group</h2>
+            <div class="mb-3">
+                <label for="newGroupName" class="form-label">Group name</label>
+                <input
+                    id="newGroupName"
+                    name="group_name"
+                    class="form-control"
+                    type="text"
+                    maxlength="50"
+                    placeholder="Enter a group name"
+                    required
+                >
+            </div>
+            <fieldset class="mb-3">
+                <legend class="form-label fs-6">Group color</legend>
+                <div class="d-flex flex-wrap gap-2" role="radiogroup" aria-label="Group color">
+                    {% for color in group_colors %}
+                    <label class="group-color-choice" title="{{ color.name }}">
+                        <input
+                            class="visually-hidden"
+                            type="radio"
+                            name="color"
+                            value="{{ color.value }}"
+                            aria-label="{{ color.name }}"
+                            {% if loop.first %}checked{% endif %}
+                            required
+                        >
+                        <span
+                            class="group-color-swatch"
+                            style="--group-color: {{ color.value }}"
+                        ></span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <button class="btn btn-primary" type="submit">
+                <i class="bi bi-check2 me-1"></i>
+                Confirm group creation
+            </button>
+        </form>
+    </div>
+
+    {% if selected_group %}
+    <p class="mt-3 mb-0">
+        <span class="group-color-dot" style="--group-color: {{ selected_group.color }}"></span>
+        Filtering by <strong>{{ selected_group.name }}</strong>
+    </p>
+    {% endif %}
     
     <div class="surface p-3 mt-3 d-flex flex-wrap align-items-center gap-2">
         <span id="selectedSummary" class="text-muted me-auto" role="status" aria-live="polite">
             0 cards selected
         </span>
+        <button
+            id="selectAllCardsButton"
+            class="btn btn-outline-secondary"
+            type="button"
+            title="Select all cards currently shown"
+            aria-label="Select all cards currently shown by the group filter"
+        >
+            <i class="bi bi-check2-all me-1"></i>
+            <span id="selectAllCardsLabel">Select All</span>
+        </button>
         <button id="downloadGridButton" class="btn btn-outline-success" type="button" disabled>
             <i class="bi bi-grid-3x3 me-1"></i>
             <span id="downloadGridLabel">Download grid</span>
@@ -97,6 +299,37 @@
             data-card-name="{{ card.name }}"
             data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
         >
+            <div class="card-top-actions">
+                <input
+                    type="checkbox"
+                    class="form-check-input select-checkbox"
+                    data-id="{{ card.id }}"
+                    aria-label="Select {{ card.name }}"
+                >
+                <a
+                    href="/cards/edit/{{ card.id }}"
+                    class="btn btn-sm btn-outline-primary card-icon-action"
+                    title="Edit {{ card.name }}"
+                    aria-label="Edit {{ card.name }}"
+                >
+                    <i class="bi bi-pencil"></i>
+                </a>
+                <form
+                    method="post"
+                    action="/cards/delete/{{ card.id }}"
+                    class="m-0"
+                    onsubmit="return confirm('Delete this card?')"
+                >
+                    <button
+                        type="submit"
+                        class="btn btn-sm btn-outline-danger card-icon-action"
+                        title="Delete {{ card.name }}"
+                        aria-label="Delete {{ card.name }}"
+                    >
+                        <i class="bi bi-trash"></i>
+                    </button>
+                </form>
+            </div>
             {% if card.has_image %}
                 <img src="/static/{{ card.picture_path }}" alt="{{ card.name }}">
             {% else %}
@@ -107,24 +340,26 @@
             <p><strong>Variant:</strong> {{ card.variant or 'N/A' }}</p>
             <p><strong>Collection:</strong> {{ card.collection_name or 'N/A' }}</p>
             <p><strong>Number:</strong> {{ card.number or 'N/A' }}</p>
+            {% if card.group %}
+            <p>
+                <strong>Group:</strong>
+                <span class="badge rounded-pill" style="background-color: {{ card.group.color }}">
+                    {{ card.group.name }}
+                </span>
+            </p>
+            {% endif %}
             <p><strong>Quantity:</strong> {{ card.quantity }}</p>
             <p><strong>Value:</strong> ${{ "%.2f"|format(card.value) }}</p>
-            
-            <div class="actions">
-                <input
-                    type="checkbox"
-                    class="select-checkbox"
-                    data-id="{{ card.id }}"
-                    aria-label="Select {{ card.name }}"
-                >
-                <a href="/cards/edit/{{ card.id }}" class="btn-edit" style="padding: 5px 10px; text-decoration: none;">Edit</a>
-                <form method="post" action="/cards/delete/{{ card.id }}" style="display: inline;" onsubmit="return confirm('Delete this card?')">
-                    <button type="submit" class="btn-delete">Delete</button>
-                </form>
-            </div>
         </div>
         {% else %}
+        {% if selected_group %}
+        <p>
+            No cards in “{{ selected_group.name }}” yet.
+            <a href="/cards/create?group_id={{ selected_group.id }}">Add a card to this group</a>.
+        </p>
+        {% else %}
         <p>No cards yet. <a href="/cards/create">Add your first card!</a></p>
+        {% endif %}
         {% endfor %}
     </div>
     

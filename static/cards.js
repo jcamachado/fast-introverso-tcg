@@ -6,6 +6,8 @@ const shareForm = document.getElementById("shareForm");
 const selectedIdsInput = document.getElementById("selectedIds");
 const selectedSummary = document.getElementById("selectedSummary");
 const actionStatus = document.getElementById("cardActionStatus");
+const selectAllCardsButton = document.getElementById("selectAllCardsButton");
+const selectAllCardsLabel = document.getElementById("selectAllCardsLabel");
 let gridDownloadRunning = false;
 
 function selectedCards() {
@@ -16,8 +18,17 @@ function selectedCards() {
 
 function updateSelectionActions() {
     const count = selectedCards().length;
+    const allSelected = cardCheckboxes.length > 0 && count === cardCheckboxes.length;
+    const selectionAction = allSelected ? "Deselect" : "Select";
     selectedSummary.textContent =
         `${count} card${count === 1 ? "" : "s"} selected`;
+    selectAllCardsButton.disabled = cardCheckboxes.length === 0;
+    selectAllCardsLabel.textContent = `${selectionAction} All`;
+    selectAllCardsButton.title = `${selectionAction} all cards currently shown`;
+    selectAllCardsButton.setAttribute(
+        "aria-label",
+        `${selectionAction} all cards currently shown by the group filter`
+    );
     downloadGridButton.disabled = count === 0 || gridDownloadRunning;
     shareButton.disabled = count === 0;
     downloadGridLabel.textContent = gridDownloadRunning
@@ -161,6 +172,15 @@ async function downloadSelectedGrid() {
 
 cardCheckboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", updateSelectionActions);
+});
+
+selectAllCardsButton.addEventListener("click", () => {
+    const allSelected = cardCheckboxes.length > 0
+        && cardCheckboxes.every((checkbox) => checkbox.checked);
+    cardCheckboxes.forEach((checkbox) => {
+        checkbox.checked = !allSelected;
+    });
+    updateSelectionActions();
 });
 
 downloadGridButton.addEventListener("click", downloadSelectedGrid);

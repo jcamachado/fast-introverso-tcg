@@ -1,6 +1,6 @@
 import unittest
 
-from app.crop_utils import card_name_from_filename, is_jpeg_upload
+from app.crop_utils import card_image_extension, card_name_from_filename, is_jpeg_upload
 
 
 class CropUploadTests(unittest.TestCase):
@@ -21,6 +21,22 @@ class CropUploadTests(unittest.TestCase):
         self.assertTrue(is_jpeg_upload("image/jpeg", b"\xff\xd8\xffpayload"))
         self.assertFalse(is_jpeg_upload("image/png", b"\xff\xd8\xffpayload"))
         self.assertFalse(is_jpeg_upload("image/jpeg", b"not an image"))
+
+    def test_card_image_extension_checks_supported_formats_and_signatures(self):
+        self.assertEqual(
+            card_image_extension("image/jpeg", b"\xff\xd8\xffdata"),
+            ".jpg",
+        )
+        self.assertEqual(
+            card_image_extension("image/png", b"\x89PNG\r\n\x1a\ndata"),
+            ".png",
+        )
+        self.assertEqual(
+            card_image_extension("image/webp", b"RIFFxxxxWEBPdata"),
+            ".webp",
+        )
+        with self.assertRaises(ValueError):
+            card_image_extension("image/jpeg", b"not an image")
 
 
 if __name__ == "__main__":

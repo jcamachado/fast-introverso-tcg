@@ -15,12 +15,12 @@
 <body> -->
 {% extends "base.html" %}
 
-{% block title %}Add Card{% endblock %}
+{% block title %}Add Detailed Card{% endblock %}
 
 {% block content %}
-    <h1>Add New Card</h1>
+    <h1>Add Detailed Card</h1>
 <div class="surface p-4">
-    <h1 class="mb-4">Add New Card</h1>
+    <h2 class="h4 mb-4">Card details</h2>
 
     <form method="post" enctype="multipart/form-data">
         <section class="mb-4 p-3 border rounded" aria-labelledby="card-image-heading">
@@ -52,6 +52,24 @@
                 class="form-control"
                 required
             >
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="card-group">Group</label>
+            <select id="card-group" name="group_id" class="form-select">
+                <option value="">No group</option>
+                {% for group in groups %}
+                <option
+                    value="{{ group.id }}"
+                    {% if selected_group and selected_group.id == group.id %}selected{% endif %}
+                >{{ group.name }}</option>
+                {% endfor %}
+            </select>
+            {% if not groups %}
+            <div class="form-text">
+                You can create groups from <a href="/cards">My Cards</a>.
+            </div>
+            {% endif %}
         </div>
 
         <div class="mb-3">

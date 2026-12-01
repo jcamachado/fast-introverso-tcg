@@ -5,9 +5,10 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, inspect
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from io import BytesIO
+import logging
 import os
 import re
 import shutil
@@ -23,7 +24,7 @@ load_dotenv()
 
 # IMPORTANT: These imports should be in this order
 from app.database import engine, Base, get_db
-from app.models import User, Card
+from app.models import CardGroup, User, Card
 from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
 from app.admin import setup_admin
 from app.tcgdex import (
@@ -33,10 +34,29 @@ from app.tcgdex import (
     serialize_card_details,
     serialize_card_result,
 )
-from app.crop_utils import card_name_from_filename, is_jpeg_upload
+from app.crop_utils import (
+    card_image_extension,
+    card_name_from_filename,
+    is_jpeg_upload,
+)
 from app.profile_utils import normalize_social_handle, profile_image_extension
 
 app = FastAPI(title="TCG Collection Manager")
+logger = logging.getLogger(__name__)
+
+CARD_GROUP_COLORS = (
+    {"name": "Red", "value": "#B91C1C"},
+    {"name": "Orange", "value": "#C2410C"},
+    {"name": "Amber", "value": "#A16207"},
+    {"name": "Green", "value": "#15803D"},
+    {"name": "Teal", "value": "#0F766E"},
+    {"name": "Blue", "value": "#0369A1"},
+    {"name": "Indigo", "value": "#4338CA"},
+    {"name": "Purple", "value": "#7E22CE"},
+    {"name": "Pink", "value": "#BE185D"},
+    {"name": "Slate", "value": "#475569"},
+)
+CARD_GROUP_COLOR_VALUES = {color["value"] for color in CARD_GROUP_COLORS}
 
 # Static files
 os.makedirs("static/uploads", exist_ok=True)
@@ -76,6 +96,32 @@ async def startup():
                     )
 
         await conn.run_sync(add_missing_profile_columns)
+
+        def add_missing_card_group_column(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if "group_id" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE cards ADD COLUMN group_id INTEGER "
+                    "REFERENCES card_groups(id) ON DELETE SET NULL"
+                )
+
+        await conn.run_sync(add_missing_card_group_column)
+
+        def add_missing_card_group_color(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("card_groups")
+            }
+            if "color" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE card_groups ADD COLUMN color VARCHAR(7) "
+                    "NOT NULL DEFAULT '#475569'"
+                )
+
+        await conn.run_sync(add_missing_card_group_color)
 
 # ====== AUTH ROUTES ======
 
@@ -239,16 +285,60 @@ async def update_profile(
 
     return RedirectResponse(url="/profile?saved=true", status_code=303)
 
+async def list_user_card_groups(db: AsyncSession, user_id: int):
+    result = await db.execute(
+        select(CardGroup)
+        .where(CardGroup.owner_id == user_id)
+        .order_by(CardGroup.name)
+    )
+    return result.scalars().all()
+
+
+async def get_owned_card_group(
+    db: AsyncSession,
+    user_id: int,
+    group_id: Optional[str]
+) -> Optional[CardGroup]:
+    if not group_id:
+        return None
+    try:
+        numeric_group_id = int(group_id)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail="Invalid card group.") from error
+
+    result = await db.execute(
+        select(CardGroup).where(
+            CardGroup.id == numeric_group_id,
+            CardGroup.owner_id == user_id
+        )
+    )
+    group = result.scalar_one_or_none()
+    if group is None:
+        raise HTTPException(status_code=422, detail="Invalid card group.")
+    return group
+
+
 @app.get("/cards", response_class=HTMLResponse)
 async def list_cards(
     request: Request, 
+    group_id: Optional[str] = None,
+    group_created: bool = False,
+    group_error: Optional[str] = None,
+    bulk_added: int = 0,
+    bulk_ignored: int = 0,
+    bulk_error: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    result = await db.execute(
-        select(Card).where(Card.owner_id == current_user.id)
-        .order_by(Card.name)
+    groups = await list_user_card_groups(db, current_user.id)
+    selected_group = await get_owned_card_group(db, current_user.id, group_id)
+    card_query = select(Card).options(selectinload(Card.group)).where(
+        Card.owner_id == current_user.id
     )
+    if selected_group is not None:
+        card_query = card_query.where(Card.group_id == selected_group.id)
+
+    result = await db.execute(card_query.order_by(Card.name))
     cards = result.scalars().all()
     
     # Add image placeholder logic
@@ -260,7 +350,55 @@ async def list_cards(
     
     return templates.TemplateResponse(
         "cards.html", 
-        {"request": request, "cards": cards, "user": current_user}
+        {
+            "request": request,
+            "cards": cards,
+            "groups": groups,
+            "group_colors": CARD_GROUP_COLORS,
+            "selected_group": selected_group,
+            "group_created": group_created,
+            "group_error": group_error,
+            "bulk_added": bulk_added,
+            "bulk_ignored": bulk_ignored,
+            "bulk_error": bulk_error,
+            "user": current_user,
+        }
+    )
+
+@app.post("/cards/groups")
+async def create_card_group(
+    group_name: str = Form(...),
+    color: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    group_name = group_name.strip()
+    if not group_name or len(group_name) > 50:
+        return RedirectResponse("/cards?group_error=invalid", status_code=303)
+    if color not in CARD_GROUP_COLOR_VALUES:
+        return RedirectResponse("/cards?group_error=color", status_code=303)
+
+    existing_group = await db.execute(
+        select(CardGroup.id).where(
+            CardGroup.owner_id == current_user.id,
+            CardGroup.name == group_name
+        )
+    )
+    if existing_group.scalar_one_or_none() is not None:
+        return RedirectResponse("/cards?group_error=duplicate", status_code=303)
+
+    group = CardGroup(name=group_name, color=color, owner_id=current_user.id)
+    db.add(group)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        return RedirectResponse("/cards?group_error=duplicate", status_code=303)
+
+    await db.refresh(group)
+    return RedirectResponse(
+        f"/cards?group_id={group.id}&group_created=true",
+        status_code=303
     )
 
 @app.post("/cards/share")
@@ -305,8 +443,115 @@ async def share_cards(
     return PlainTextResponse(output, media_type="text/plain")
 
 @app.get("/cards/create", response_class=HTMLResponse)
-async def create_card_page(request: Request, current_user: User = Depends(get_current_user)):
-    return templates.TemplateResponse("create.html", {"request": request, "user": current_user})
+async def create_card_page(
+    request: Request,
+    group_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    groups = await list_user_card_groups(db, current_user.id)
+    selected_group = await get_owned_card_group(
+        db,
+        current_user.id,
+        str(group_id) if group_id is not None else None
+    )
+    return templates.TemplateResponse(
+        "create.html",
+        {
+            "request": request,
+            "user": current_user,
+            "groups": groups,
+            "selected_group": selected_group,
+        }
+    )
+
+@app.get("/cards/add-images", response_class=HTMLResponse)
+async def add_images_page(
+    request: Request,
+    group_id: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    groups = await list_user_card_groups(db, current_user.id)
+    selected_group = await get_owned_card_group(db, current_user.id, group_id)
+    return templates.TemplateResponse(
+        "add_images.html",
+        {
+            "request": request,
+            "user": current_user,
+            "groups": groups,
+            "selected_group": selected_group,
+        }
+    )
+
+@app.post("/cards/add-images")
+async def add_cards_from_images(
+    pictures: List[UploadFile] = File(...),
+    group_id: Optional[str] = Form(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    group = await get_owned_card_group(db, current_user.id, group_id)
+    written_paths = []
+    added_count = 0
+    ignored_count = 0
+    os.makedirs("static/uploads", exist_ok=True)
+
+    try:
+        for picture in pictures:
+            try:
+                name = card_name_from_filename(picture.filename or "")
+            except ValueError:
+                ignored_count += 1
+                continue
+
+            content = await picture.read()
+            try:
+                extension = card_image_extension(picture.content_type, content)
+            except ValueError:
+                ignored_count += 1
+                continue
+
+            filename = f"{uuid.uuid4().hex}{extension}"
+            file_path = os.path.join("static", "uploads", filename)
+            written_paths.append(file_path)
+            with open(file_path, "wb") as image_file:
+                image_file.write(content)
+
+            db.add(Card(
+                name=name,
+                picture_path=f"uploads/{filename}",
+                owner_id=current_user.id,
+                group_id=group.id if group else None,
+            ))
+            added_count += 1
+
+        if not added_count:
+            destination = f"/cards?bulk_error=no-valid-images&bulk_ignored={ignored_count}"
+            if group:
+                destination += f"&group_id={group.id}"
+            return RedirectResponse(url=destination, status_code=303)
+
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        for file_path in written_paths:
+            try:
+                os.remove(file_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("Could not remove failed card image upload %s", file_path)
+        logger.exception("Failed to save uploaded card images for user %s", current_user.id)
+        destination = f"/cards?bulk_error=save-failed&bulk_ignored={ignored_count}"
+        if group:
+            destination += f"&group_id={group.id}"
+        return RedirectResponse(url=destination, status_code=303)
+
+    destination = f"/cards?bulk_added={added_count}&bulk_ignored={ignored_count}"
+    if group:
+        destination += f"&group_id={group.id}"
+    return RedirectResponse(url=destination, status_code=303)
 
 @app.get("/api/tcgdex/cards")
 async def search_tcgdex_cards(
@@ -455,6 +700,7 @@ async def download_cropped_cards(
 async def create_card(
     request: Request,
     name: str = Form(...),
+    group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
@@ -466,6 +712,8 @@ async def create_card(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    group = await get_owned_card_group(db, current_user.id, group_id)
+
     # Handle image upload
     picture_path = None
     if picture and picture.filename:
@@ -495,13 +743,15 @@ async def create_card(
         quantity=quantity,
         value=value,
         extra_data=extra_data_dict,
-        owner_id=current_user.id
+        owner_id=current_user.id,
+        group_id=group.id if group else None
     )
     
     db.add(new_card)
     await db.commit()
     
-    return RedirectResponse(url="/cards", status_code=303)
+    destination = f"/cards?group_id={group.id}" if group else "/cards"
+    return RedirectResponse(url=destination, status_code=303)
 
 @app.get("/cards/edit/{card_id}", response_class=HTMLResponse)
 async def edit_card_page(
@@ -518,9 +768,10 @@ async def edit_card_page(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
     
+    groups = await list_user_card_groups(db, current_user.id)
     return templates.TemplateResponse(
         "edit.html", 
-        {"request": request, "card": card, "user": current_user}
+        {"request": request, "card": card, "groups": groups, "user": current_user}
     )
 
 @app.post("/cards/edit/{card_id}")
@@ -528,6 +779,7 @@ async def edit_card(
     request: Request,
     card_id: int,
     name: str = Form(...),
+    group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
@@ -547,8 +799,11 @@ async def edit_card(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
     
+    group = await get_owned_card_group(db, current_user.id, group_id)
+
     # Update fields
     card.name = name
+    card.group_id = group.id if group else None
     card.variant = variant
     card.collection_name = collection_name
     card.number = number
