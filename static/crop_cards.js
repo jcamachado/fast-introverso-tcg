@@ -4,7 +4,6 @@
     const batchToolbar = document.getElementById("batchToolbar");
     const batchSummary = document.getElementById("batchSummary");
     const batchStatus = document.getElementById("batchStatus");
-    const downloadGridButton = document.getElementById("downloadGridButton");
     const downloadSelectedButton = document.getElementById("downloadSelectedButton");
     const saveSelectedButton = document.getElementById("saveSelectedButton");
     const editorPanel = document.getElementById("editorPanel");
@@ -72,7 +71,6 @@
     const automaticDetectionQueue = [];
     let automaticDetectionRunning = false;
     let automaticDetectionWorker = null;
-    let gridDownloadRunning = false;
     let candidatePreviewRunId = 0;
     let candidatePreviewQueue = Promise.resolve();
     const borderColors = ["#35d07f", "#ff4d4f", "#4d79ff"];
@@ -242,14 +240,6 @@
         batchToolbar.classList.toggle("hidden", imageItems.length === 0);
         batchSummary.textContent =
             `${selected.length} selected; ${cropped.length} cropped`;
-        downloadGridButton.disabled = selected.length === 0 || gridDownloadRunning;
-        if (gridDownloadRunning) {
-            downloadGridButton.textContent = "Preparing grid...";
-        } else {
-            downloadGridButton.textContent = selected.length
-                ? `Download grid (${selected.length})`
-                : "Download grid";
-        }
         downloadSelectedButton.disabled = cropped.length === 0;
         saveSelectedButton.disabled = saveable.length === 0;
         downloadSelectedButton.textContent = cropped.length
@@ -579,91 +569,15 @@
         return formData;
     }
 
-    function loadGridImage(source) {
-        return new Promise((resolve, reject) => {
-            const image = new Image();
-            image.onload = () => resolve(image);
-            image.onerror = () => reject(new Error("Unable to load an image for the grid."));
-            image.src = source;
-        });
-    }
-
-    async function canvasFromBlob(blob) {
-        const url = URL.createObjectURL(blob);
-        try {
-            const image = await loadGridImage(url);
-            const canvas = document.createElement("canvas");
-            canvas.width = image.naturalWidth;
-            canvas.height = image.naturalHeight;
-            canvas.getContext("2d").drawImage(image, 0, 0);
-            return canvas;
-        } finally {
-            URL.revokeObjectURL(url);
-        }
-    }
-
-    async function createGridSourceCanvas(
-        item,
-        requestedRotation = item.rotationDegrees || 0
-    ) {
-        if (
-            item === activeItem &&
-            editorOpen &&
-            sourceImage &&
-            sourceCanvas.width &&
-            sourceCanvas.height &&
-            requestedRotation === rotationDegrees
-        ) {
-            return sourceCanvas;
-        }
-
-        const image = await loadGridImage(item.sourceUrl);
-        const scale = Math.min(
-            1,
-            900 / Math.max(image.naturalWidth, image.naturalHeight)
-        );
-        const baseWidth = Math.round(image.naturalWidth * scale);
-        const baseHeight = Math.round(image.naturalHeight * scale);
-        const radians = requestedRotation * Math.PI / 180;
-        const cosine = Math.abs(Math.cos(radians));
-        const sine = Math.abs(Math.sin(radians));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(baseWidth * cosine + baseHeight * sine);
-        canvas.height = Math.ceil(baseWidth * sine + baseHeight * cosine);
-        const context = canvas.getContext("2d");
-        context.translate(canvas.width / 2, canvas.height / 2);
-        context.rotate(radians);
-        context.drawImage(
-            image,
-            -baseWidth / 2,
-            -baseHeight / 2,
-            baseWidth,
-            baseHeight
-        );
-        return canvas;
-    }
-
-    function cropCanvasWithWorker(worker, canvas, quad) {
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        if (!context) {
-            return Promise.reject(new Error("Unable to read an image for the grid."));
-        }
-        return cropImageDataWithWorker(
-            worker,
-            context.getImageData(0, 0, canvas.width, canvas.height),
-            quad
-        );
-    }
-
     function cropImageDataWithWorker(worker, imageData, quad) {
         return new Promise((resolve, reject) => {
             const timeout = setTimeout(() => {
-                reject(new Error("Grid cropping timed out. Check your connection and try again."));
+                reject(new Error("Crop preview timed out. Check your connection and try again."));
             }, 20000);
             worker.onmessage = function (event) {
                 clearTimeout(timeout);
                 if (event.data.type === "crop-error") {
-                    reject(new Error(event.data.error || "Unable to crop an image for the grid."));
+                    reject(new Error(event.data.error || "Unable to create a crop preview."));
                     return;
                 }
                 if (
@@ -671,12 +585,12 @@
                     !event.data.width ||
                     !event.data.height
                 ) {
-                    reject(new Error("The crop worker returned an invalid grid image."));
+                    reject(new Error("The crop worker returned an invalid crop preview."));
                     return;
                 }
                 const pixels = new Uint8ClampedArray(event.data.pixels);
                 if (pixels.length !== event.data.width * event.data.height * 4) {
-                    reject(new Error("The crop worker returned incomplete image data."));
+                    reject(new Error("The crop worker returned incomplete preview data."));
                     return;
                 }
                 const croppedCanvas = document.createElement("canvas");
@@ -694,7 +608,7 @@
             worker.onerror = function (event) {
                 clearTimeout(timeout);
                 console.error(event);
-                reject(new Error("Grid cropping failed to run."));
+                reject(new Error("Crop preview generation failed to run."));
             };
             try {
                 worker.postMessage(
@@ -706,109 +620,6 @@
                 reject(error);
             }
         });
-    }
-
-    function gridCropMode(item) {
-        return item.cropMode || (item.autoDetectedQuad ? "auto" : "none");
-    }
-
-    async function cropImageForGrid(item, worker) {
-        const cropMode = gridCropMode(item);
-        if (cropMode === "none") {
-            return createGridSourceCanvas(item, 0);
-        }
-        if (item.croppedBlob) {
-            return canvasFromBlob(item.croppedBlob);
-        }
-
-        if (cropMode === "auto") {
-            if (!item.autoDetectedQuad) {
-                return createGridSourceCanvas(item, 0);
-            }
-            const canvas = await createGridSourceCanvas(item, 0);
-            return cropCanvasWithWorker(worker, canvas, item.autoDetectedQuad);
-        }
-
-        const canvas = await createGridSourceCanvas(item);
-        const quad = item === activeItem && editorOpen
-            ? selectedQuad() || detectedQuad
-            : item.detectedCandidates[item.selectedCandidateIndex] || item.detectedQuad;
-        return cropCanvasWithWorker(
-            worker,
-            canvas,
-            quad || createDefaultQuad(canvas.width, canvas.height)
-        );
-    }
-
-    async function downloadSelectedGrid() {
-        if (gridDownloadRunning) return;
-        if (editorOpen) captureActiveItemState();
-        const selected = imageItems.filter((item) => item.selected);
-        if (!selected.length) return;
-
-        gridDownloadRunning = true;
-        updateBatchActions();
-        let worker = null;
-        try {
-            setBatchStatus(`Preparing a grid of ${selected.length} images...`, "info");
-            const crops = [];
-            for (const item of selected) {
-                const cropMode = gridCropMode(item);
-                if (
-                    !item.croppedBlob &&
-                    (cropMode === "manual" ||
-                        (cropMode === "auto" && item.autoDetectedQuad))
-                ) {
-                    worker = worker || createDetectionWorker();
-                }
-                crops.push(await cropImageForGrid(item, worker));
-            }
-
-            const columns = Math.ceil(Math.sqrt(crops.length));
-            const rows = Math.ceil(crops.length / columns);
-            const gap = 8;
-            const cellWidth = Math.max(...crops.map((crop) => crop.width));
-            const cellHeight = Math.max(...crops.map((crop) => crop.height));
-            const grid = document.createElement("canvas");
-            grid.width = columns * cellWidth + (columns + 1) * gap;
-            grid.height = rows * cellHeight + (rows + 1) * gap;
-            const context = grid.getContext("2d");
-            context.fillStyle = "#ffffff";
-            context.fillRect(0, 0, grid.width, grid.height);
-
-            crops.forEach((crop, index) => {
-                const column = index % columns;
-                const row = Math.floor(index / columns);
-                const scale = Math.min(
-                    cellWidth / crop.width,
-                    cellHeight / crop.height
-                );
-                const width = crop.width * scale;
-                const height = crop.height * scale;
-                const x = gap + column * (cellWidth + gap) + (cellWidth - width) / 2;
-                const y = gap + row * (cellHeight + gap) + (cellHeight - height) / 2;
-                context.drawImage(crop, x, y, width, height);
-            });
-
-            const blob = await new Promise((resolve, reject) => {
-                grid.toBlob((result) => {
-                    if (result) resolve(result);
-                    else reject(new Error("Unable to create the image grid."));
-                }, "image/png");
-            });
-            downloadBlob(blob, "cropped-card-grid.png");
-            setBatchStatus(
-                `Downloaded a ${rows} x ${columns} grid of ${selected.length} images.`,
-                "success"
-            );
-        } catch (error) {
-            console.error(error);
-            setBatchStatus(error.message, "danger");
-        } finally {
-            if (worker) worker.terminate();
-            gridDownloadRunning = false;
-            updateBatchActions();
-        }
     }
 
     async function saveCroppedItems(items) {
@@ -2814,7 +2625,6 @@
     confirmButton.addEventListener("click", confirmCrop);
     adjustCornersButton.addEventListener("click", toggleCornerAdjustment);
     scanAgainButton.addEventListener("click", detectCard);
-    downloadGridButton.addEventListener("click", downloadSelectedGrid);
     downloadSelectedButton.addEventListener("click", downloadSelectedCrops);
     saveSelectedButton.addEventListener("click", function () {
         saveCroppedItems(

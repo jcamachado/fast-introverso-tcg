@@ -3,6 +3,42 @@
 
 {% block title %}My Cards{% endblock %}
 
+{% block custom_styles %}
+    .card-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+        gap: 1rem;
+        margin-top: 1.5rem;
+    }
+
+    .card-item {
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem;
+        background: var(--surface);
+    }
+
+    .card-item > img,
+    .card-item > .placeholder {
+        width: 100%;
+        height: 240px;
+        object-fit: contain;
+        background: #f4f6fb;
+    }
+
+    .card-item .placeholder {
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+    }
+
+    .card-item .actions {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+{% endblock %}
+
 {% block content %}
     <!-- <title>My Cards</title>
     <style>
@@ -35,14 +71,32 @@
         </a>
     </div>
     
-    <form id="shareForm" method="post" action="/cards/share">
-        <input type="hidden" name="selected_ids" id="selectedIds">
-        <button type="button" id="shareBtn" class="btn-back" style="background: #28a745; margin: 10px 0;">Share Selected</button>
-    </form>
+    <div class="surface p-3 mt-3 d-flex flex-wrap align-items-center gap-2">
+        <span id="selectedSummary" class="text-muted me-auto" role="status" aria-live="polite">
+            0 cards selected
+        </span>
+        <button id="downloadGridButton" class="btn btn-outline-success" type="button" disabled>
+            <i class="bi bi-grid-3x3 me-1"></i>
+            <span id="downloadGridLabel">Download grid</span>
+        </button>
+        <form id="shareForm" method="post" action="/cards/share" class="m-0">
+            <input type="hidden" name="selected_ids" id="selectedIds">
+            <button type="button" id="shareBtn" class="btn btn-success" disabled>
+                <i class="bi bi-share me-1"></i>
+                Share selected
+            </button>
+        </form>
+    </div>
+    <div id="cardActionStatus" class="alert d-none mt-3" role="status" aria-live="polite"></div>
     
     <div class="card-grid">
         {% for card in cards %}
-        <div class="card-item" data-id="{{ card.id }}">
+        <div
+            class="card-item"
+            data-id="{{ card.id }}"
+            data-card-name="{{ card.name }}"
+            data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
+        >
             {% if card.has_image %}
                 <img src="/static/{{ card.picture_path }}" alt="{{ card.name }}">
             {% else %}
@@ -57,7 +111,12 @@
             <p><strong>Value:</strong> ${{ "%.2f"|format(card.value) }}</p>
             
             <div class="actions">
-                <input type="checkbox" class="select-checkbox" data-id="{{ card.id }}">
+                <input
+                    type="checkbox"
+                    class="select-checkbox"
+                    data-id="{{ card.id }}"
+                    aria-label="Select {{ card.name }}"
+                >
                 <a href="/cards/edit/{{ card.id }}" class="btn-edit" style="padding: 5px 10px; text-decoration: none;">Edit</a>
                 <form method="post" action="/cards/delete/{{ card.id }}" style="display: inline;" onsubmit="return confirm('Delete this card?')">
                     <button type="submit" class="btn-delete">Delete</button>
@@ -69,17 +128,8 @@
         {% endfor %}
     </div>
     
-    <script>
-        document.getElementById('shareBtn').addEventListener('click', function() {
-            const checkboxes = document.querySelectorAll('.select-checkbox:checked');
-            const ids = Array.from(checkboxes).map(cb => cb.getAttribute('data-id'));
-            if (ids.length === 0) {
-                alert('Please select at least one card to share.');
-                return;
-            }
-            document.getElementById('selectedIds').value = ids.join(',');
-            document.getElementById('shareForm').submit();
-        });
-    </script>
+{% endblock %}
 
+{% block extra_js %}
+<script src="/static/cards.js"></script>
 {% endblock %}
