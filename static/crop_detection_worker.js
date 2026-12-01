@@ -1,0 +1,504 @@
+importScripts("https://docs.opencv.org/4.10.0/opencv.js");
+
+let cvReady = false;
+self.cv = self.cv || {};
+
+function distance(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function orderQuad(points) {
+    const verticalOrder = points.slice().sort((a, b) => a.y - b.y);
+    const top = verticalOrder.slice(0, 2).sort((a, b) => a.x - b.x);
+    const bottom = verticalOrder.slice(2).sort((a, b) => a.x - b.x);
+    return [top[0], top[1], bottom[1], bottom[0]];
+}
+
+function quadAspectRatio(points) {
+    const top = distance(points[0], points[1]);
+    const right = distance(points[1], points[2]);
+    const bottom = distance(points[2], points[3]);
+    const left = distance(points[3], points[0]);
+    return ((top + bottom) / 2) / ((left + right) / 2);
+}
+
+function expandQuad(points, factor) {
+    const center = points.reduce((value, point) => ({
+        x: value.x + point.x / points.length,
+        y: value.y + point.y / points.length
+    }), { x: 0, y: 0 });
+    return points.map((point) => ({
+        x: center.x + (point.x - center.x) * factor,
+        y: center.y + (point.y - center.y) * factor
+    }));
+}
+
+self.onmessage = async function (event) {
+    try {
+        if (!cvReady) {
+            await new Promise((resolve, reject) => {
+                if (self.cv.Mat) {
+                    cvReady = true;
+                    resolve();
+                    return;
+                }
+                self.cv.onRuntimeInitialized = function () {
+                    cvReady = true;
+                    resolve();
+                };
+                setTimeout(function () {
+                    if (!cvReady) reject(new Error("OpenCV did not initialize"));
+                }, 15000);
+            });
+        }
+
+        const cv = self.cv;
+        const input = event.data;
+        const mat = cv.matFromImageData(input.imageData);
+
+        if (input.action === "crop") {
+            const points = input.quad;
+            const outputWidth = 500;
+            const outputHeight = 700;
+            const sourcePoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
+                points[0].x, points[0].y,
+                points[1].x, points[1].y,
+                points[2].x, points[2].y,
+                points[3].x, points[3].y
+            ]);
+            const destinationPoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
+                0, 0,
+                outputWidth - 1, 0,
+                outputWidth - 1, outputHeight - 1,
+                0, outputHeight - 1
+            ]);
+            const transform = cv.getPerspectiveTransform(
+                sourcePoints,
+                destinationPoints
+            );
+            const warped = new cv.Mat();
+            cv.warpPerspective(
+                mat,
+                warped,
+                transform,
+                new cv.Size(outputWidth, outputHeight),
+                cv.INTER_CUBIC,
+                cv.BORDER_REPLICATE,
+                new cv.Scalar(0, 0, 0, 0)
+            );
+            const pixels = new Uint8ClampedArray(warped.data);
+            const transferBuffer = pixels.buffer;
+
+            sourcePoints.delete();
+            destinationPoints.delete();
+            transform.delete();
+            warped.delete();
+            mat.delete();
+
+            self.postMessage({
+                type: "cropped",
+                width: outputWidth,
+                height: outputHeight,
+                pixels: transferBuffer
+            }, [transferBuffer]);
+            return;
+        }
+
+        const resized = new cv.Mat();
+        const scale = Math.min(1, 640 / Math.max(mat.cols, mat.rows));
+
+        cv.resize(
+            mat,
+            resized,
+            new cv.Size(
+                Math.round(mat.cols * scale),
+                Math.round(mat.rows * scale)
+            ),
+            0,
+            0,
+            cv.INTER_AREA
+        );
+
+        const gray = new cv.Mat();
+        const blurred = new cv.Mat();
+        const edges = new cv.Mat();
+        const edgesWide = new cv.Mat();
+        cv.cvtColor(resized, gray, cv.COLOR_RGBA2GRAY);
+        cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+        cv.Canny(blurred, edges, 30, 90);
+        cv.Canny(blurred, edgesWide, 70, 180);
+        cv.bitwise_or(edges, edgesWide, edges);
+
+        const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
+        cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel);
+        const targetAspect = 63.5 / 88.9;
+
+        function findCandidateQuads(edgeMask) {
+            const contours = new cv.MatVector();
+            const hierarchy = new cv.Mat();
+            const contourInput = edgeMask.clone();
+            cv.findContours(
+                contourInput,
+                contours,
+                hierarchy,
+                cv.RETR_LIST,
+                cv.CHAIN_APPROX_SIMPLE
+            );
+
+            let bestQuad = null;
+            let bestArea = 0;
+            const nearbyQuads = [];
+            const allQuads = [];
+            for (let i = 0; i < contours.size(); i++) {
+                const contour = contours.get(i);
+                const area = cv.contourArea(contour);
+                if (area >= 2500) {
+                    const perimeter = cv.arcLength(contour, true);
+                    const approximation = new cv.Mat();
+                    cv.approxPolyDP(
+                        contour,
+                        approximation,
+                        0.02 * perimeter,
+                        true
+                    );
+
+                    if (
+                        approximation.rows === 4 &&
+                        cv.isContourConvex(approximation)
+                    ) {
+                        const points = [];
+                        for (let j = 0; j < 4; j++) {
+                            const point = approximation.intPtr(j, 0);
+                            points.push({
+                                x: point[0] / scale,
+                                y: point[1] / scale
+                            });
+                        }
+
+                        const quad = orderQuad(points);
+                        const ratio = quadAspectRatio(quad);
+                        const ratioError =
+                            Math.abs(ratio - targetAspect) / targetAspect;
+                        if (ratioError <= 0.18 && area > bestArea) {
+                            bestQuad = quad;
+                            bestArea = area;
+                        }
+                        if (ratioError <= 0.12) {
+                            nearbyQuads.push({ quad: quad, area: area });
+                        }
+                        allQuads.push({ quad: quad, area: area });
+                    }
+                    approximation.delete();
+                }
+                contour.delete();
+            }
+
+            contourInput.delete();
+            contours.delete();
+            hierarchy.delete();
+            return {
+                bestQuad: bestQuad,
+                bestArea: bestArea,
+                nearbyQuads: nearbyQuads,
+                allQuads: allQuads
+            };
+        }
+
+        const baselineResult = findCandidateQuads(edges);
+        let detectionResult = baselineResult;
+        let claheGray = null;
+        let enhancedMask = null;
+        let clahePixels = null;
+        let maskPixels = null;
+        const guided = input.action === "guided-detect";
+        const settings = input.settings || {};
+        if (guided || !baselineResult.bestQuad) {
+            const clipLimit = Math.max(
+                2,
+                Math.min(4, Number(settings.clipLimit) || 2)
+            );
+            const blockSizeValue = Math.max(
+                3,
+                Math.min(31, Number(settings.blockSize) || 11)
+            );
+            const blockSize = blockSizeValue % 2
+                ? blockSizeValue
+                : blockSizeValue + 1;
+            const requestedThresholdC = Number(settings.thresholdC);
+            const thresholdC = Math.max(
+                -4,
+                Math.min(
+                    8,
+                    Number.isFinite(requestedThresholdC)
+                        ? requestedThresholdC
+                        : 2
+                )
+            );
+            const morphologySizeValue = Math.max(
+                3,
+                Math.min(15, Number(settings.morphologySize) || 3)
+            );
+            const morphologySize = morphologySizeValue % 2
+                ? morphologySizeValue
+                : morphologySizeValue + 1;
+            const borderType = settings.borderType === "curved"
+                ? "curved"
+                : "straight";
+            const direction = ["horizontal", "vertical"].includes(
+                settings.direction
+            )
+                ? settings.direction
+                : "any";
+            const lighting = settings.lighting === "even" ? "even" : "uneven";
+
+            claheGray = new cv.Mat();
+            const clahe = cv.createCLAHE(
+                clipLimit,
+                new cv.Size(8, 8)
+            );
+            clahe.apply(gray, claheGray);
+            clahe.delete();
+            const analysisGray = lighting === "uneven" ? claheGray : gray;
+            const adaptive = new cv.Mat();
+            cv.adaptiveThreshold(
+                analysisGray,
+                adaptive,
+                255,
+                cv.ADAPTIVE_THRESH_GAUSSIAN_C,
+                cv.THRESH_BINARY_INV,
+                blockSize,
+                thresholdC
+            );
+
+            let enhancedEdges = adaptive;
+            let sobelX = null;
+            let sobelY = null;
+            let sobelX16 = null;
+            let sobelY16 = null;
+            if (borderType === "straight" && direction !== "any") {
+                sobelX16 = new cv.Mat();
+                sobelY16 = new cv.Mat();
+                sobelX = new cv.Mat();
+                sobelY = new cv.Mat();
+                cv.Sobel(
+                    analysisGray,
+                    sobelX16,
+                    cv.CV_16S,
+                    1,
+                    0,
+                    3,
+                    1,
+                    0,
+                    cv.BORDER_DEFAULT
+                );
+                cv.Sobel(
+                    analysisGray,
+                    sobelY16,
+                    cv.CV_16S,
+                    0,
+                    1,
+                    3,
+                    1,
+                    0,
+                    cv.BORDER_DEFAULT
+                );
+                cv.convertScaleAbs(sobelX16, sobelX);
+                cv.convertScaleAbs(sobelY16, sobelY);
+                const directionalSobel = direction === "horizontal"
+                    ? sobelY
+                    : sobelX;
+                const combined = new cv.Mat();
+                cv.bitwise_or(adaptive, directionalSobel, combined);
+                enhancedEdges = combined;
+            }
+
+            const combinedEdges = new cv.Mat();
+            cv.bitwise_or(edges, enhancedEdges, combinedEdges);
+            if (enhancedEdges !== adaptive) enhancedEdges.delete();
+            if (sobelX16) sobelX16.delete();
+            if (sobelY16) sobelY16.delete();
+            if (sobelX) sobelX.delete();
+            if (sobelY) sobelY.delete();
+            adaptive.delete();
+
+            if (borderType === "straight" && direction !== "any") {
+                const directionalKernel = direction === "horizontal"
+                    ? cv.getStructuringElement(
+                        cv.MORPH_RECT,
+                        new cv.Size(15, 1)
+                    )
+                    : cv.getStructuringElement(
+                        cv.MORPH_RECT,
+                        new cv.Size(1, 15)
+                    );
+                cv.dilate(
+                    combinedEdges,
+                    combinedEdges,
+                    directionalKernel
+                );
+                directionalKernel.delete();
+            }
+            const closeKernel = cv.getStructuringElement(
+                cv.MORPH_ELLIPSE,
+                new cv.Size(morphologySize, morphologySize)
+            );
+            enhancedMask = new cv.Mat();
+            cv.morphologyEx(
+                combinedEdges,
+                enhancedMask,
+                cv.MORPH_CLOSE,
+                closeKernel
+            );
+            closeKernel.delete();
+            combinedEdges.delete();
+            const enhancedResult = findCandidateQuads(enhancedMask);
+            if (enhancedResult.bestQuad || !baselineResult.bestQuad) {
+                detectionResult = enhancedResult;
+            }
+
+            if (guided) {
+                const claheRgba = new cv.Mat();
+                const maskRgba = new cv.Mat();
+                cv.cvtColor(claheGray, claheRgba, cv.COLOR_GRAY2RGBA);
+                cv.cvtColor(enhancedMask, maskRgba, cv.COLOR_GRAY2RGBA);
+                clahePixels = new Uint8ClampedArray(claheRgba.data);
+                maskPixels = new Uint8ClampedArray(maskRgba.data);
+                claheRgba.delete();
+                maskRgba.delete();
+            }
+        }
+
+        const bestQuad = detectionResult.bestQuad;
+        const bestArea = detectionResult.bestArea;
+        const nearbyQuads = detectionResult.nearbyQuads;
+        const allQuads = detectionResult.allQuads;
+
+        const candidates = bestQuad ? [bestQuad] : [];
+        const candidateKeys = new Set();
+
+        function addCandidate(quad) {
+            if (!quad || candidates.length >= 3) return;
+            const validAgainstExisting = candidates.every((candidate) => {
+                if (!candidate) return false;
+
+                const horizontalGap = mat.cols * 0.02;
+                const verticalGap = mat.rows * 0.02;
+                const sideOffsets = [
+                    Math.abs(quad[0].y - candidate[0].y),
+                    Math.abs(quad[1].x - candidate[1].x),
+                    Math.abs(quad[2].y - candidate[2].y),
+                    Math.abs(quad[3].x - candidate[3].x)
+                ];
+                const overlaps = [
+                    sideOffsets[0] < horizontalGap,
+                    sideOffsets[1] < verticalGap,
+                    sideOffsets[2] < horizontalGap,
+                    sideOffsets[3] < verticalGap
+                ];
+                const nonOverlappingSides =
+                    overlaps.filter((overlapsSide) => !overlapsSide).length;
+
+                return nonOverlappingSides >= 2;
+            });
+            if (!validAgainstExisting) return;
+            const key = quad.map((point) =>
+                `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
+            ).join("|");
+            if (candidateKeys.has(key)) return;
+            candidateKeys.add(key);
+            candidates.push(quad);
+        }
+
+        if (bestQuad) {
+            candidateKeys.add(bestQuad.map((point) =>
+                `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
+            ).join("|"));
+
+            const centerX = mat.cols / 2;
+            const centerY = mat.rows / 2;
+            const centerOutward = allQuads
+                .filter((item) => item.quad)
+                .sort((a, b) => {
+                    const aCenter = a.quad.reduce((sum, point) =>
+                        sum + distance(point, { x: centerX, y: centerY }),
+                        0
+                    ) / 4;
+                    const bCenter = b.quad.reduce((sum, point) =>
+                        sum + distance(point, { x: centerX, y: centerY }),
+                        0
+                    ) / 4;
+                    return aCenter - bCenter || a.area - b.area;
+                });
+            const randomSeed = {
+                x: Math.round(mat.cols * (0.2 + Math.random() * 0.6)),
+                y: Math.round(mat.rows * (0.2 + Math.random() * 0.6))
+            };
+            const randomStart = allQuads
+                .filter((item) => item.quad)
+                .sort((a, b) => {
+                    const aCenter = a.quad.reduce((sum, point) =>
+                        sum + distance(point, randomSeed),
+                        0
+                    ) / 4;
+                    const bCenter = b.quad.reduce((sum, point) =>
+                        sum + distance(point, randomSeed),
+                        0
+                    ) / 4;
+                    return aCenter - bCenter;
+                })[0];
+
+            if (centerOutward[0]) {
+                addCandidate(centerOutward[0].quad);
+            }
+            if (randomStart) {
+                addCandidate(randomStart.quad);
+            }
+
+            nearbyQuads
+                .filter((item) =>
+                    item.area > bestArea * 1.005 &&
+                    item.area < bestArea * 1.25
+                )
+                .sort((a, b) => a.area - b.area)
+                .forEach((item) => addCandidate(item.quad));
+
+            [1.03, 1.06, 1.09].forEach((factor) => {
+                addCandidate(expandQuad(bestQuad, factor));
+            });
+        }
+
+        const previewWidth = resized.cols;
+        const previewHeight = resized.rows;
+        mat.delete();
+        resized.delete();
+        gray.delete();
+        blurred.delete();
+        edges.delete();
+        edgesWide.delete();
+        kernel.delete();
+        if (claheGray) claheGray.delete();
+        if (enhancedMask) enhancedMask.delete();
+
+        const response = {
+            quad: bestQuad,
+            candidates: candidates
+        };
+        if (guided) {
+            response.previewWidth = previewWidth;
+            response.previewHeight = previewHeight;
+            response.clahePixels = clahePixels.buffer;
+            response.maskPixels = maskPixels.buffer;
+            self.postMessage(
+                response,
+                [response.clahePixels, response.maskPixels]
+            );
+        } else {
+            self.postMessage(response);
+        }
+    } catch (error) {
+        self.postMessage({
+            type: "crop-error",
+            error: error.message
+        });
+    }
+};
