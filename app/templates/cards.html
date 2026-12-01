@@ -357,7 +357,20 @@
                     <i class="bi bi-check2-all me-1"></i>
                     <span id="selectAllCardsLabel">Select All</span>
                 </button>
-                <button id="downloadGridButton" class="btn btn-outline-success" type="button" disabled>
+                <button
+                    id="downloadGridButton"
+                    class="btn btn-outline-success"
+                    type="button"
+                    data-grid-background-color="{{ selected_group.color if selected_group else '' }}"
+                    data-grid-text-color="{{ group_color_text[selected_group.color] if selected_group else '' }}"
+                    data-grid-description="{{ selected_group.description if selected_group and selected_group.description else '' }}"
+                    data-grid-store-name="{{ user.store_name or '' }}"
+                    data-grid-instagram="{{ user.instagram_handle or '' }}"
+                    data-grid-x="{{ user.x_handle or '' }}"
+                    data-grid-profile-name="{{ user.display_name or user.username }}"
+                    data-grid-avatar="{{ '/static/' ~ user.profile_image_path if user.profile_image_path else '' }}"
+                    disabled
+                >
                     <i class="bi bi-grid-3x3 me-1"></i>
                     <span id="downloadGridLabel">Download grid</span>
                 </button>
