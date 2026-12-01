@@ -22,6 +22,7 @@ class User(Base):
     email = Column(String(100), unique=True, index=True, nullable=True)
     password_hash = Column(String(255), nullable=False)
     display_name = Column(String(80), nullable=True)
+    store_name = Column(String(80), nullable=True)
     profile_image_path = Column(String(255), nullable=True)
     instagram_handle = Column(String(30), nullable=True)
     x_handle = Column(String(15), nullable=True)

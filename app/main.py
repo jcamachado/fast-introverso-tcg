@@ -94,6 +94,7 @@ async def startup():
             }
             profile_columns = {
                 "display_name": "VARCHAR(80)",
+                "store_name": "VARCHAR(80)",
                 "profile_image_path": "VARCHAR(255)",
                 "instagram_handle": "VARCHAR(30)",
                 "x_handle": "VARCHAR(15)",
@@ -228,6 +229,7 @@ async def profile_page(
 async def update_profile(
     request: Request,
     display_name: str = Form(...),
+    store_name: str = Form(""),
     instagram_handle: str = Form(""),
     x_handle: str = Form(""),
     avatar: UploadFile = File(None),
@@ -236,6 +238,7 @@ async def update_profile(
 ):
     form_values = {
         "display_name": display_name,
+        "store_name": store_name,
         "instagram_handle": instagram_handle,
         "x_handle": x_handle,
     }
@@ -244,6 +247,10 @@ async def update_profile(
         display_name = display_name.strip()
         if not display_name or len(display_name) > 80:
             raise ValueError("Enter a name between 1 and 80 characters.")
+
+        store_name = store_name.strip()
+        if len(store_name) > 80:
+            raise ValueError("Store name must be 80 characters or fewer.")
 
         instagram_handle = normalize_social_handle("instagram", instagram_handle)
         x_handle = normalize_social_handle("x", x_handle)
@@ -282,6 +289,7 @@ async def update_profile(
             image_file.write(image_content)
 
     current_user.display_name = display_name
+    current_user.store_name = store_name or None
     current_user.instagram_handle = instagram_handle
     current_user.x_handle = x_handle
     if new_image_path:
