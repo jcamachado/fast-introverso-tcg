@@ -64,6 +64,14 @@
             background: rgba(255, 255, 255, 0.14);
         }
 
+        .nav-avatar {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            object-fit: cover;
+            vertical-align: middle;
+        }
+
         .main-content {
             flex: 1;
             min-height: 70vh;
@@ -185,11 +193,25 @@
                             role="button"
                             data-bs-toggle="dropdown"
                         >
+                            {% if user.profile_image_path %}
+                            <img
+                                class="nav-avatar me-1"
+                                src="/static/{{ user.profile_image_path }}"
+                                alt=""
+                            >
+                            {% else %}
                             <i class="bi bi-person-circle me-1"></i>
-                            {{ user.username }}
+                            {% endif %}
+                            {{ user.display_name or user.username }}
                         </a>
 
                         <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <a class="dropdown-item" href="/profile">
+                                    <i class="bi bi-person me-2"></i>
+                                    Edit profile
+                                </a>
+                            </li>
                             <li>
                                 <a
                                     class="dropdown-item text-danger"

@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile{% endblock %}
+
+{% block custom_styles %}
+    .profile-avatar {
+        width: 132px;
+        height: 132px;
+        border-radius: 50%;
+        object-fit: cover;
+        background: #e8edff;
+    }
+
+    .profile-avatar-fallback {
+        display: grid;
+        place-items: center;
+        color: var(--brand);
+        font-size: 4rem;
+    }
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>My profile</h1>
+    <p class="text-muted mb-0">Set your name, profile photo, and social handles.</p>
+</div>
+
+{% if saved %}
+<div class="alert alert-success" role="status">Profile updated.</div>
+{% endif %}
+
+{% if error %}
+<div class="alert alert-danger" role="alert">{{ error }}</div>
+{% endif %}
+
+<div class="row g-4 align-items-start">
+    <div class="col-lg-4">
+        <section class="surface p-4 text-center" aria-label="Profile preview">
+            {% if user.profile_image_path %}
+            <img
+                id="profileAvatarPreview"
+                class="profile-avatar mb-3"
+                src="/static/{{ user.profile_image_path }}"
+                alt="Profile photo"
+            >
+            <div
+                id="profileAvatarFallback"
+                class="profile-avatar profile-avatar-fallback mx-auto mb-3 d-none"
+                aria-hidden="true"
+            >
+                <i class="bi bi-person-fill"></i>
+            </div>
+            {% else %}
+            <img
+                id="profileAvatarPreview"
+                class="profile-avatar mb-3 d-none"
+                alt="Profile photo preview"
+            >
+            <div
+                id="profileAvatarFallback"
+                class="profile-avatar profile-avatar-fallback mx-auto mb-3"
+                aria-hidden="true"
+            >
+                <i class="bi bi-person-fill"></i>
+            </div>
+            {% endif %}
+
+            <h2 id="profileNamePreview" class="h5 mb-1">
+                {{ user.display_name or user.username }}
+            </h2>
+            <p class="text-muted mb-3">@{{ user.username }}</p>
+
+            <div class="d-flex justify-content-center gap-3">
+                {% if user.instagram_handle %}
+                <a
+                    href="https://www.instagram.com/{{ user.instagram_handle }}/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Instagram profile"
+                >
+                    <i class="bi bi-instagram"></i>
+                    @{{ user.instagram_handle }}
+                </a>
+                {% endif %}
+                {% if user.x_handle %}
+                <a
+                    href="https://x.com/{{ user.x_handle }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="X profile"
+                >
+                    <i class="bi bi-twitter"></i>
+                    @{{ user.x_handle }}
+                </a>
+                {% endif %}
+            </div>
+        </section>
+    </div>
+
+    <div class="col-lg-8">
+        <section class="surface p-4">
+            <form method="post" action="/profile" enctype="multipart/form-data">
+                <div class="mb-4">
+                    <label class="form-label fw-semibold" for="displayName">Name</label>
+                    <input
+                        id="displayName"
+                        name="display_name"
+                        class="form-control"
+                        type="text"
+                        maxlength="80"
+                        value="{{ form_values.display_name if form_values is defined else (user.display_name or '') }}"
+                        autocomplete="name"
+                        required
+                    >
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label fw-semibold" for="avatar">Profile photo</label>
+                    <input
+                        id="avatar"
+                        name="avatar"
+                        class="form-control"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                    >
+                    <div class="form-text">JPEG, PNG, or WebP; maximum 5 MB.</div>
+                </div>
+
+                <h2 class="h6 fw-semibold mb-3">Social profiles</h2>
+                <div class="mb-3">
+                    <label class="form-label" for="instagramHandle">Instagram</label>
+                    <div class="input-group">
+                        <span class="input-group-text">@</span>
+                        <input
+                            id="instagramHandle"
+                            name="instagram_handle"
+                            class="form-control"
+                            type="text"
+                            maxlength="31"
+                            value="{{ form_values.instagram_handle if form_values is defined else (user.instagram_handle or '') }}"
+                            placeholder="username"
+                            autocomplete="off"
+                        >
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label" for="xHandle">X</label>
+                    <div class="input-group">
+                        <span class="input-group-text">@</span>
+                        <input
+                            id="xHandle"
+                            name="x_handle"
+                            class="form-control"
+                            type="text"
+                            maxlength="16"
+                            value="{{ form_values.x_handle if form_values is defined else (user.x_handle or '') }}"
+                            placeholder="username"
+                            autocomplete="off"
+                        >
+                    </div>
+                </div>
+
+                <button class="btn btn-primary" type="submit">
+                    <i class="bi bi-check2 me-1"></i>
+                    Save profile
+                </button>
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const avatarInput = document.getElementById("avatar");
+    const avatarPreview = document.getElementById("profileAvatarPreview");
+    const avatarFallback = document.getElementById("profileAvatarFallback");
+    const displayNameInput = document.getElementById("displayName");
+    const profileNamePreview = document.getElementById("profileNamePreview");
+    const defaultName = {{ (user.display_name or user.username)|tojson }};
+
+    avatarInput.addEventListener("change", function () {
+        const file = avatarInput.files[0];
+        if (!file) return;
+        avatarPreview.src = URL.createObjectURL(file);
+        avatarPreview.classList.remove("d-none");
+        avatarFallback.classList.add("d-none");
+    });
+
+    displayNameInput.addEventListener("input", function () {
+        profileNamePreview.textContent = displayNameInput.value.trim() || defaultName;
+    });
+</script>
+{% endblock %}

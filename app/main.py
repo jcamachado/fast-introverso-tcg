@@ -4,7 +4,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, inspect
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from io import BytesIO
 import os
@@ -33,6 +34,7 @@ from app.tcgdex import (
     serialize_card_result,
 )
 from app.crop_utils import card_name_from_filename, is_jpeg_upload
+from app.profile_utils import normalize_social_handle, profile_image_extension
 
 app = FastAPI(title="TCG Collection Manager")
 
@@ -55,6 +57,25 @@ except Exception as e:
 async def startup():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        def add_missing_profile_columns(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("users")
+            }
+            profile_columns = {
+                "display_name": "VARCHAR(80)",
+                "profile_image_path": "VARCHAR(255)",
+                "instagram_handle": "VARCHAR(30)",
+                "x_handle": "VARCHAR(15)",
+            }
+            for name, column_type in profile_columns.items():
+                if name not in columns:
+                    sync_conn.exec_driver_sql(
+                        f"ALTER TABLE users ADD COLUMN {name} {column_type}"
+                    )
+
+        await conn.run_sync(add_missing_profile_columns)
 
 # ====== AUTH ROUTES ======
 
@@ -124,6 +145,99 @@ async def register(
 @app.get("/home", response_class=HTMLResponse)
 async def home(request: Request, current_user: User = Depends(get_current_user)):
     return templates.TemplateResponse("home.html", {"request": request, "user": current_user})
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile_page(
+    request: Request,
+    saved: bool = False,
+    current_user: User = Depends(get_current_user)
+):
+    return templates.TemplateResponse(
+        "profile.html",
+        {"request": request, "user": current_user, "saved": saved}
+    )
+
+@app.post("/profile")
+async def update_profile(
+    request: Request,
+    display_name: str = Form(...),
+    instagram_handle: str = Form(""),
+    x_handle: str = Form(""),
+    avatar: UploadFile = File(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    form_values = {
+        "display_name": display_name,
+        "instagram_handle": instagram_handle,
+        "x_handle": x_handle,
+    }
+
+    try:
+        display_name = display_name.strip()
+        if not display_name or len(display_name) > 80:
+            raise ValueError("Enter a name between 1 and 80 characters.")
+
+        instagram_handle = normalize_social_handle("instagram", instagram_handle)
+        x_handle = normalize_social_handle("x", x_handle)
+
+        image_content = None
+        image_extension = None
+        if avatar and avatar.filename:
+            image_content = await avatar.read(5 * 1024 * 1024 + 1)
+            if len(image_content) > 5 * 1024 * 1024:
+                raise ValueError("Profile images must be 5 MB or smaller.")
+            image_extension = profile_image_extension(
+                avatar.content_type,
+                image_content
+            )
+    except ValueError as error:
+        return templates.TemplateResponse(
+            "profile.html",
+            {
+                "request": request,
+                "user": current_user,
+                "error": str(error),
+                "form_values": form_values,
+            },
+            status_code=422,
+        )
+
+    old_image_path = current_user.profile_image_path
+    new_image_path = None
+    absolute_image_path = None
+    if image_content is not None and image_extension is not None:
+        filename = f"{uuid.uuid4().hex}{image_extension}"
+        new_image_path = f"uploads/avatars/{filename}"
+        absolute_image_path = os.path.join("static", new_image_path)
+        os.makedirs(os.path.dirname(absolute_image_path), exist_ok=True)
+        with open(absolute_image_path, "wb") as image_file:
+            image_file.write(image_content)
+
+    current_user.display_name = display_name
+    current_user.instagram_handle = instagram_handle
+    current_user.x_handle = x_handle
+    if new_image_path:
+        current_user.profile_image_path = new_image_path
+
+    try:
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        if absolute_image_path and os.path.exists(absolute_image_path):
+            os.remove(absolute_image_path)
+        raise
+
+    if new_image_path and old_image_path:
+        avatar_dir = os.path.abspath(os.path.join("static", "uploads", "avatars"))
+        old_absolute_path = os.path.abspath(os.path.join("static", old_image_path))
+        if (
+            os.path.commonpath((avatar_dir, old_absolute_path)) == avatar_dir
+            and os.path.isfile(old_absolute_path)
+        ):
+            os.remove(old_absolute_path)
+
+    return RedirectResponse(url="/profile?saved=true", status_code=303)
 
 @app.get("/cards", response_class=HTMLResponse)
 async def list_cards(
