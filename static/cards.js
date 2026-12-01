@@ -81,7 +81,29 @@ function loadGridImage(source) {
         image.onload = () => resolve(image);
         image.onerror = () => resolve(null);
         image.src = source;
+    }).then(async (image) => {
+        if (!image || typeof createImageBitmap !== "function") return image;
+        try {
+            return await createImageBitmap(image);
+        } catch (error) {
+            console.warn(
+                "Unable to create a bitmap for a grid image; using the loaded image.",
+                error
+            );
+            return image;
+        }
     });
+}
+
+function releaseGridImage(image) {
+    if (image && typeof image.close === "function") image.close();
+}
+
+function getGridImageDimensions(image) {
+    return {
+        width: image.naturalWidth || image.width,
+        height: image.naturalHeight || image.height
+    };
 }
 
 function drawPlaceholder(context, name, x, y, width, height, backgroundColor, textColor) {
@@ -153,17 +175,18 @@ function drawGlassAvatar(context, image, initials, x, y, size) {
     context.arc(centerX, centerY, innerRadius, 0, Math.PI * 2);
     context.clip();
     if (image) {
+        const { width: imageWidth, height: imageHeight } = getGridImageDimensions(image);
         const diameter = innerRadius * 2;
         const scale = Math.max(
-            diameter / image.naturalWidth,
-            diameter / image.naturalHeight
+            diameter / imageWidth,
+            diameter / imageHeight
         );
         const sourceWidth = diameter / scale;
         const sourceHeight = diameter / scale;
         context.drawImage(
             image,
-            (image.naturalWidth - sourceWidth) / 2,
-            (image.naturalHeight - sourceHeight) / 2,
+            (imageWidth - sourceWidth) / 2,
+            (imageHeight - sourceHeight) / 2,
             sourceWidth,
             sourceHeight,
             centerX - innerRadius,
@@ -215,9 +238,13 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     const textX = padding + avatarSize + 16;
     const horizontalScale = 1.1;
     const textWidth = Math.max(1, (width - textX - padding) / horizontalScale);
+    const descriptionFontSize = Math.round(
+        Math.max(22, Math.min(64, textWidth / 10))
+    );
+    const descriptionLineHeight = Math.round(descriptionFontSize * 1.25);
     const descriptionLines = [];
     if (header.description) {
-        context.font = "700 36px Arial, Helvetica, sans-serif";
+        context.font = `700 ${descriptionFontSize}px Arial, Helvetica, sans-serif`;
         descriptionLines.push(...wrapCanvasText(context, header.description, textWidth));
     }
 
@@ -230,7 +257,7 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     const detailLines = details.flatMap((detail) =>
         wrapCanvasText(context, detail, textWidth)
     );
-    const descriptionHeight = descriptionLines.length * 44;
+    const descriptionHeight = descriptionLines.length * descriptionLineHeight;
     const detailSpacing = descriptionLines.length && detailLines.length ? 16 : 0;
     const textHeight = descriptionHeight + detailSpacing + detailLines.length * 30;
     const headerHeight = padding + Math.max(avatarSize, textHeight) + padding;
@@ -240,6 +267,8 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
         avatarSize,
         textX,
         horizontalScale,
+        descriptionFontSize,
+        descriptionLineHeight,
         descriptionLines,
         detailLines,
         headerHeight
@@ -251,13 +280,13 @@ function drawGridHeader(context, header, layout, avatar) {
     context.fillStyle = header.textColor;
     context.textAlign = "left";
     context.textBaseline = "top";
-    context.font = "700 64px Arial, Helvetica, sans-serif";
+    context.font = `700 ${layout.descriptionFontSize}px Arial, Helvetica, sans-serif`;
     context.save();
     context.translate(layout.textX, 0);
     context.scale(layout.horizontalScale, 1);
     for (const line of layout.descriptionLines) {
         context.fillText(line, 0, textY);
-        textY += 44;
+        textY += layout.descriptionLineHeight;
     }
     if (layout.descriptionLines.length && layout.detailLines.length) textY += 16;
 
@@ -323,9 +352,78 @@ function drawWoodFrame(context, x, y, width, height, borderWidth) {
     context.fillRect(x + width - borderWidth, y, borderWidth, height);
 }
 
-function createGridCanvas(cards, header, avatar) {
-    const columns = Math.ceil(Math.sqrt(cards.length));
-    const rows = Math.ceil(cards.length / columns);
+function drawGridCard(context, card, index, layout) {
+    const x =
+        layout.sideBorderWidth + layout.cardGridOffsetX + layout.gap
+        + (index % layout.columns) * (layout.cellWidth + layout.gap);
+    const y =
+        layout.headerHeight + layout.gap
+        + Math.floor(index / layout.columns) * (layout.cellHeight + layout.gap);
+    context.fillStyle = layout.groupColor || "#f4f6fb";
+    context.fillRect(x, y, layout.cellWidth, layout.cellHeight);
+
+    if (card.image) {
+        const { width: imageWidth, height: imageHeight } = getGridImageDimensions(card.image);
+        const scale = Math.min(
+            layout.cellWidth / imageWidth,
+            layout.cellHeight / imageHeight
+        );
+        const width = imageWidth * scale;
+        const height = imageHeight * scale;
+        context.drawImage(
+            card.image,
+            x + (layout.cellWidth - width) / 2,
+            y + (layout.cellHeight - height) / 2,
+            width,
+            height
+        );
+    } else {
+        drawPlaceholder(
+            context,
+            card.name,
+            x,
+            y,
+            layout.cellWidth,
+            layout.cellHeight,
+            layout.groupColor || "#eef1f7",
+            layout.groupTextColor || "#6c7484"
+        );
+    }
+
+    const portraitSize = Math.min(
+        52,
+        layout.cellWidth - 2 * layout.cardBorderWidth - 8,
+        layout.cellHeight - 2 * layout.cardBorderWidth - 8
+    );
+    const portraitInset = Math.min(
+        8,
+        Math.floor((layout.cellWidth - 2 * layout.cardBorderWidth - portraitSize) / 2)
+    );
+    context.save();
+    context.globalAlpha = 0.3;
+    drawGlassAvatar(
+        context,
+        layout.avatar,
+        layout.profileInitial,
+        x + layout.cellWidth - layout.cardBorderWidth - portraitSize - portraitInset,
+        y + layout.cellHeight - layout.cardBorderWidth - portraitSize - portraitInset,
+        portraitSize
+    );
+    context.restore();
+
+    drawWoodFrame(
+        context,
+        x,
+        y,
+        layout.cellWidth,
+        layout.cellHeight,
+        layout.cardBorderWidth
+    );
+}
+
+function createGridCanvas(cardCount, header, avatar) {
+    const columns = Math.ceil(Math.sqrt(cardCount));
+    const rows = Math.ceil(cardCount / columns);
     const gap = 16;
     const sideBorderWidth = 9;
     const cardBorderWidth = 6;
@@ -353,8 +451,8 @@ function createGridCanvas(cards, header, avatar) {
     let headerLayout;
     let cellHeight;
     while (true) {
-        canvas.width =
-            columns * cellWidth + (columns + 1) * gap + 2 * sideBorderWidth;
+        const cardGridWidth = columns * cellWidth + (columns + 1) * gap;
+        canvas.width = cardGridWidth + 2 * sideBorderWidth;
         headerLayout = layoutGridHeader(
             context,
             canvas.width,
@@ -380,71 +478,37 @@ function createGridCanvas(cards, header, avatar) {
     }
 
     const headerHeight = headerLayout.headerHeight;
+    const cardGridWidth = columns * cellWidth + (columns + 1) * gap;
+    const cardGridOffsetX = Math.floor(
+        (canvas.width - 2 * sideBorderWidth - cardGridWidth) / 2
+    );
     canvas.height = headerHeight + rows * cellHeight + (rows + 1) * gap;
     context.fillStyle = groupColor || "#ffffff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     drawGridHeader(context, styledHeader, headerLayout, avatar);
 
-    cards.forEach((card, index) => {
-        const x = sideBorderWidth + gap + (index % columns) * (cellWidth + gap);
-        const y = headerHeight + gap + Math.floor(index / columns) * (cellHeight + gap);
-        context.fillStyle = groupColor || "#f4f6fb";
-        context.fillRect(x, y, cellWidth, cellHeight);
-
-        if (card.image) {
-            const scale = Math.min(
-                cellWidth / card.image.naturalWidth,
-                cellHeight / card.image.naturalHeight
-            );
-            const width = card.image.naturalWidth * scale;
-            const height = card.image.naturalHeight * scale;
-            context.drawImage(
-                card.image,
-                x + (cellWidth - width) / 2,
-                y + (cellHeight - height) / 2,
-                width,
-                height
-            );
-        } else {
-            drawPlaceholder(
-                context,
-                card.name,
-                x,
-                y,
-                cellWidth,
-                cellHeight,
-                groupColor || "#eef1f7",
-                groupTextColor || "#6c7484"
-            );
-        }
-
-        const portraitSize = Math.min(
-            52,
-            cellWidth - 2 * cardBorderWidth - 8,
-            cellHeight - 2 * cardBorderWidth - 8
-        );
-        const portraitInset = Math.min(
-            8,
-            Math.floor((cellWidth - 2 * cardBorderWidth - portraitSize) / 2)
-        );
-        context.save();
-        context.globalAlpha = 0.3;
-        drawGlassAvatar(
-            context,
-            avatar,
-            styledHeader.profileName.trim().charAt(0).toUpperCase(),
-            x + cellWidth - cardBorderWidth - portraitSize - portraitInset,
-            y + cellHeight - cardBorderWidth - portraitSize - portraitInset,
-            portraitSize
-        );
-        context.restore();
-
-        drawWoodFrame(context, x, y, cellWidth, cellHeight, cardBorderWidth);
-    });
-
     drawWoodSideBorders(context, canvas.width, canvas.height, sideBorderWidth);
 
-    return { canvas, columns, rows };
+    const layout = {
+        columns,
+        cellWidth,
+        cellHeight,
+        gap,
+        sideBorderWidth,
+        cardBorderWidth,
+        cardGridOffsetX,
+        headerHeight,
+        groupColor,
+        groupTextColor,
+        avatar,
+        profileInitial: styledHeader.profileName.trim().charAt(0).toUpperCase()
+    };
+    return {
+        canvas,
+        columns,
+        rows,
+        drawCard: (card, index) => drawGridCard(context, card, index, layout)
+    };
 }
 
 function downloadCanvas(canvas) {
@@ -476,14 +540,12 @@ async function downloadSelectedGrid() {
     updateSelectionActions();
     setActionStatus(`Preparing a grid of ${selected.length} cards...`, "info");
 
+    let avatar = null;
     try {
-        const [cards, avatar] = await Promise.all([
-            Promise.all(selected.map(async (element) => ({
-                name: element.dataset.cardName,
-                image: await loadGridImage(element.dataset.gridImage)
-            }))),
-            loadGridImage(downloadGridButton.dataset.gridAvatar)
-        ]);
+        const cards = selected.map((element) => ({
+            name: element.dataset.cardName,
+            imageSource: element.dataset.gridImage
+        }));
         const header = {
             description: downloadGridButton.dataset.gridDescription || "",
             storeName: downloadGridButton.dataset.gridStoreName || "",
@@ -491,7 +553,39 @@ async function downloadSelectedGrid() {
             xHandle: downloadGridButton.dataset.gridX || "",
             profileName: downloadGridButton.dataset.gridProfileName || ""
         };
-        const { canvas, columns, rows } = createGridCanvas(cards, header, avatar);
+        avatar = await loadGridImage(downloadGridButton.dataset.gridAvatar);
+        const { canvas, columns, rows, drawCard } = createGridCanvas(
+            cards.length,
+            header,
+            avatar
+        );
+        const batchSize = cards.length > 100 ? 25 : cards.length;
+        for (let start = 0; start < cards.length; start += batchSize) {
+            const batch = cards.slice(start, start + batchSize);
+            let loadedCards = [];
+            try {
+                loadedCards = await Promise.all(batch.map(async (card, offset) => ({
+                    name: card.name,
+                    image: await loadGridImage(card.imageSource),
+                    index: start + offset
+                })));
+                loadedCards.forEach(({ name, image, index }) => {
+                    drawCard({ name, image }, index);
+                });
+            } finally {
+                loadedCards.forEach(({ image }) => releaseGridImage(image));
+            }
+
+            if (cards.length > 100) {
+                const completed = Math.min(start + batch.length, cards.length);
+                setActionStatus(
+                    `Adding cards to grid: ${completed} of ${cards.length}...`,
+                    "info"
+                );
+            }
+        }
+        releaseGridImage(avatar);
+        avatar = null;
         await downloadCanvas(canvas);
         setActionStatus(
             `Downloaded a ${rows} x ${columns} grid of ${cards.length} cards.`,
@@ -501,6 +595,7 @@ async function downloadSelectedGrid() {
         console.error(error);
         setActionStatus(error.message, "danger");
     } finally {
+        releaseGridImage(avatar);
         gridDownloadRunning = false;
         updateSelectionActions();
     }
