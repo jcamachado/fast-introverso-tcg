@@ -344,7 +344,6 @@
             elements: elements,
             stateText: "Scanning",
             detectionStatus: "queued",
-            processed: false,
             rotationDegrees: 0,
             detectedQuad: null,
             detectedCandidates: [],
@@ -455,7 +454,6 @@
                 item.selectedCandidateIndex = 0;
             }
             item.detectionStatus = quad ? "detected" : "not-detected";
-            item.processed = true;
             item.stateText = quad ? "Card outline detected" : "Card outline not detected";
 
             if (activeItem === item && editorOpen) {
@@ -540,7 +538,6 @@
         if (!activeItem) return;
         if (activeItem.stateText === "Cropping") {
             activeItem.stateText = "Crop interrupted; confirm again";
-            activeItem.processed = true;
         }
         activeItem.rotationDegrees = rotationDegrees;
         activeItem.detectedQuad = detectedQuad
@@ -842,7 +839,6 @@
 
             saveable.forEach((item, index) => {
                 item.saved = true;
-                item.cardId = result.cards[index].id;
                 item.saving = false;
                 item.stateText = "Saved to your collection";
                 updateImageItem(item);
@@ -1113,7 +1109,6 @@
             if (activeItem !== item) return;
             item.stateText = "Could not load image";
             item.detectionStatus = "not-detected";
-            item.processed = true;
             updateImageItem(item);
             showStatus("Could not load this image. Choose a valid image file.", "danger");
         };
@@ -1614,19 +1609,6 @@
                     x: center.x + (point.x - center.x) * factor,
                     y: center.y + (point.y - center.y) * factor
                 }));
-            }
-
-            function quadsNear(points, centerQuad) {
-                const center = centerQuad.reduce((value, point) => ({
-                    x: value.x + point.x / centerQuad.length,
-                    y: value.y + point.y / centerQuad.length
-                }), { x: 0, y: 0 });
-                return points.every((point) =>
-                    Math.abs(point.x - center.x) <=
-                        distance(centerQuad[0], centerQuad[1]) * 0.18 &&
-                    Math.abs(point.y - center.y) <=
-                        distance(centerQuad[0], centerQuad[3]) * 0.18
-                );
             }
 
             self.onmessage = async function (event) {
@@ -2233,7 +2215,6 @@
         if (activeItem) {
             activeItem.autoDetectedQuad = null;
             activeItem.autoDetectedCandidates = [];
-            activeItem.processed = false;
             activeItem.croppedBlob = null;
             activeItem.stateText = "Scanning";
             activeItem.detectionStatus = "scanning";
@@ -2256,7 +2237,6 @@
             clearOverlay();
             confirmButton.disabled = true;
             adjustCornersButton.textContent = "Manual adjustment";
-            activeItem.processed = true;
             activeItem.stateText = "Manual crop needed";
             activeItem.detectionStatus = "not-detected";
             updateImageItem(activeItem);
@@ -2276,7 +2256,6 @@
                 clearOverlay();
                 confirmButton.disabled = true;
                 adjustCornersButton.textContent = "Manual adjustment";
-                activeItem.processed = true;
                 activeItem.stateText = "Manual crop needed";
                 activeItem.detectionStatus = "not-detected";
                 updateImageItem(activeItem);
@@ -2302,7 +2281,6 @@
                     : [event.data.quad]
             );
             drawDetectedCandidates(detectedCandidates);
-            activeItem.processed = true;
             activeItem.stateText = "Ready to crop";
             activeItem.detectionStatus = "detected";
             if (activeItem.cropMode === null) activeItem.cropMode = "auto";
@@ -2321,7 +2299,6 @@
             clearOverlay();
             confirmButton.disabled = true;
             adjustCornersButton.textContent = "Manual adjustment";
-            activeItem.processed = true;
             activeItem.stateText = "Manual crop needed";
             activeItem.detectionStatus = "not-detected";
             updateImageItem(activeItem);
@@ -2417,7 +2394,6 @@
             };
             item.guidedMessage = item.guidedResult.message;
             item.detectionStatus = quad ? "detected" : "not-detected";
-            item.processed = true;
             item.stateText = quad ? "Card outline detected" : "Card outline not detected";
             if (quad) {
                 item.autoDetectedQuad = quad.map((point) => ({ ...point }));
@@ -2730,7 +2706,6 @@
                         }
                     }
                     activeItem.croppedBlob = blob;
-                    activeItem.processed = true;
                     activeItem.stateText = "Crop ready";
                     showStatus("Crop ready.", "success");
                     captureActiveItemState();
