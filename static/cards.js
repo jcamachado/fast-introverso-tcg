@@ -74,15 +74,28 @@ function setActionStatus(message, type) {
     actionStatus.className = `alert alert-${type} mt-3`;
 }
 
-function loadGridImage(source) {
+function loadGridImage(source, existingImage = null) {
     if (!source) return Promise.resolve(null);
-    return new Promise((resolve) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => resolve(null);
-        image.src = source;
-    }).then(async (image) => {
-        if (!image || typeof createImageBitmap !== "function") return image;
+    const imagePromise = existingImage
+        && existingImage.complete
+        && existingImage.naturalWidth > 0
+        ? Promise.resolve(existingImage)
+        : new Promise((resolve) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = () => resolve(null);
+            image.src = source;
+        });
+    return imagePromise.then(async (image) => {
+        if (!image) return null;
+        if (typeof image.decode === "function") {
+            try {
+                await image.decode();
+            } catch (error) {
+                console.warn("Unable to decode a grid image before drawing it.", error);
+            }
+        }
+        if (typeof createImageBitmap !== "function") return image;
         try {
             return await createImageBitmap(image);
         } catch (error) {
@@ -428,6 +441,7 @@ function createGridCanvas(cardCount, header, avatar) {
     const sideBorderWidth = 9;
     const cardBorderWidth = 6;
     const maxDimension = 6000;
+    const maxCanvasPixels = 24_000_000;
     const cardHeightRatio = 1.4;
     let cellWidth = Math.floor(Math.min(
         320,
@@ -462,14 +476,24 @@ function createGridCanvas(cardCount, header, avatar) {
         cellHeight = Math.round(cellWidth * cardHeightRatio);
         const totalHeight =
             headerLayout.headerHeight + rows * cellHeight + (rows + 1) * gap;
-        if (totalHeight <= maxDimension) break;
+        const totalWidth = cardGridWidth + 2 * sideBorderWidth;
+        if (
+            totalHeight <= maxDimension
+            && totalWidth * totalHeight <= maxCanvasPixels
+        ) {
+            break;
+        }
 
         const availableCellHeight = Math.floor(
             (maxDimension - headerLayout.headerHeight - (rows + 1) * gap) / rows
         );
+        const pixelScale = Math.sqrt(
+            maxCanvasPixels / (totalWidth * totalHeight)
+        );
         const nextCellWidth = Math.min(
             cellWidth - 1,
-            Math.floor(availableCellHeight / cardHeightRatio)
+            Math.floor(availableCellHeight / cardHeightRatio),
+            Math.floor(cellWidth * pixelScale)
         );
         if (nextCellWidth < 48) {
             throw new Error("Too many cards for one grid. Select fewer cards and try again.");
@@ -544,7 +568,8 @@ async function downloadSelectedGrid() {
     try {
         const cards = selected.map((element) => ({
             name: element.dataset.cardName,
-            imageSource: element.dataset.gridImage
+            imageSource: element.dataset.gridImage,
+            imageElement: element.querySelector("img")
         }));
         const header = {
             description: downloadGridButton.dataset.gridDescription || "",
@@ -559,37 +584,38 @@ async function downloadSelectedGrid() {
             header,
             avatar
         );
-        const batchSize = cards.length > 100 ? 25 : cards.length;
-        for (let start = 0; start < cards.length; start += batchSize) {
-            const batch = cards.slice(start, start + batchSize);
-            let loadedCards = [];
-            try {
-                loadedCards = await Promise.all(batch.map(async (card, offset) => ({
-                    name: card.name,
-                    image: await loadGridImage(card.imageSource),
-                    index: start + offset
-                })));
-                loadedCards.forEach(({ name, image, index }) => {
-                    drawCard({ name, image }, index);
-                });
-            } finally {
-                loadedCards.forEach(({ image }) => releaseGridImage(image));
+        let failedImageCount = 0;
+        const batchSize = 100;
+        for (let batchStart = 0; batchStart < cards.length; batchStart += batchSize) {
+            const batchEnd = Math.min(batchStart + batchSize, cards.length);
+            for (let index = batchStart; index < batchEnd; index += 1) {
+                const card = cards[index];
+                const image = await loadGridImage(card.imageSource, card.imageElement);
+                if (card.imageSource && !image) failedImageCount += 1;
+                try {
+                    drawCard({ name: card.name, image }, index);
+                } finally {
+                    releaseGridImage(image);
+                }
             }
 
             if (cards.length > 100) {
-                const completed = Math.min(start + batch.length, cards.length);
                 setActionStatus(
-                    `Adding cards to grid: ${completed} of ${cards.length}...`,
+                    `Adding cards to grid: ${batchEnd} of ${cards.length}...`,
                     "info"
                 );
+                await new Promise((resolve) => window.setTimeout(resolve, 0));
             }
         }
         releaseGridImage(avatar);
         avatar = null;
         await downloadCanvas(canvas);
         setActionStatus(
-            `Downloaded a ${rows} x ${columns} grid of ${cards.length} cards.`,
-            "success"
+            `Downloaded a ${rows} x ${columns} grid of ${cards.length} cards.`
+                + (failedImageCount
+                    ? ` ${failedImageCount} card image${failedImageCount === 1 ? "" : "s"} could not be loaded.`
+                    : ""),
+            failedImageCount ? "warning" : "success"
         );
     } catch (error) {
         console.error(error);
