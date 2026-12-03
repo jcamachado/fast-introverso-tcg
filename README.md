@@ -1,72 +1,68 @@
-# fast-introverso-tcg
+# Fast Introverso TCG
 
-## Currency, languages, and card details
+A FastAPI application for managing a personal trading-card collection, editing
+card images, and generating shareable card grids.
 
-Card values are entered and shown in Brazilian reais (R$); existing stored
-amounts are not exchange-converted. Brazilian Portuguese is the default; use
-the language selector in the navigation bar to switch between English and
-Brazilian Portuguese. The selection is saved in this browser.
+## Features
 
-Cards can have an optional display name, used in the collection listing. Open a
-card to see its display and original names. From the listing, use the quantity
-controls or edit a card's value; each change is saved to the database.
+- Card catalog with images, display names, card language, set metadata, and
+  condition presets.
+- Collection groups, an ungrouped-card filter, and sorting by name, quantity,
+  price, color, or collection.
+- Inline quantity and price updates that save directly to the database.
+- Brazilian reais (R$) and a bilingual interface (Portuguese-Brazilian by
+  default, with English available from the language selector).
+- Image upload and crop tools with automatic card-border detection, manual
+  adjustment, and crop previews.
+- Browser text recognition with TCGdex search suggestions when adding a
+  detailed card.
+- Downloadable grids with quantity marks and condition badges. Grids up to 25
+  cards render in the browser; larger grids use the backend renderer.
+- Average image colors stored as hexadecimal values for card sorting.
 
-## Collection card grids
+## Quick start
 
-On **My Cards**, select cards and choose **Download grid**. Grids of up to 25
-cards are rendered in the browser; larger selections use the Python backend and
-the original card image resolution where possible. Backend grids are limited to
-10,000 cards and 60 megapixels to bound rendering resources.
+From the repository root:
 
-source /home/jaxe/Repositories/fasttcg/fast-introverso-tcg/venv/bin/activate
-
-sqlite3 tcg.db ".schema users"
-source /home/jaxe/Repositories/fasttcg/fast-introverso-tcg/venv/bin/activate
-
-# Confirm no other data before deleting
-
-sqlite3 tcg.db "SELECT id, username FROM users;"
-
-# Nuke it and let create_all() rebuild from the current model
-
-rm tcg.db
+```bash
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
 uvicorn app.main:app --reload
+```
 
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+Open <http://127.0.0.1:8000>. On Windows, activate the environment with
+`venv\Scripts\activate` instead.
 
-## TCGdex card lookup
+The app loads `.env` automatically. Set `DATABASE_URL` there to select a
+database; without it, the app uses the local SQLite database
+`sqlite+aiosqlite:///./tcg.db`. Application startup creates missing tables and
+adds supported missing columns.
 
-On the **Add Card** page, upload a picture to recognize its text in your browser
-and get TCGdex suggestions. Select a match to fill in its details; your uploaded
-picture is saved with the card. You can edit the detected name and search again.
-Install the integration with the other application dependencies using
-`pip install -r requirements.txt`.
+## Useful commands
 
-## Crop adjustment
+Run the test suite:
 
-On the **Crop Card Image** page, upload one or more images. Each image appears
-in a responsive list row with a preview and its own edit, download, and save
-controls. Images are preselected for the bulk actions and automatically checked
-for a card outline; each row shows a green detected or red not-detected status.
-Use **Download grid** to combine selected images using their current crop and
-rotation settings. The browser uses `ceil(sqrt(N))` columns and only the rows
-needed, with white gaps and any unused cells. Detected outlines are cropped
-automatically; manual crop is used only after selecting **Edit crop**. **Cancel
-crop** returns that image to the uncropped source.
-Select **Edit crop** to open manual adjustment inline to the right of that
-image's preview and controls. Rotate the image with the slider or enter an angle
-from -180 to 180 degrees in the box above it. Drag the corner handles to fit the
-card, or drag inside the outline to move it; the crop outline follows the image
-as it rotates. Confirming the crop applies perspective correction. Saving
-creates a card named from its uploaded filename.
+```bash
+python -m unittest discover -s tests -v
+```
 
-For low-contrast borders, open **Guided detection** from the editor. Choose the
-border shape, direction, and lighting, then preview CLAHE contrast enhancement
-and the resulting edge mask. Adjust adaptive-threshold and morphology settings,
-run detection, and use the feedback buttons to refine the settings. This
-detection runs locally in the browser with OpenCV; no image is uploaded to a
-model service.
+Preview the average-color backfill, then run it to fill missing values:
 
-testing user
-jaxe
-a1a1a1a1
+```bash
+python -m scripts.backfill_average_colors --dry-run
+python -m scripts.backfill_average_colors
+```
+
+The backfill only processes cards with an empty average color. It reads card
+images from `static/` and commits updates in batches.
+
+## Project layout
+
+- `app/main.py` — FastAPI routes, database startup, and card workflows.
+- `app/models.py` — SQLAlchemy models.
+- `app/templates/` — server-rendered pages.
+- `app/card_metadata.py` — card metadata validation and image-color averaging.
+- `app/grid_renderer.py` — backend card-grid image renderer.
+- `static/` — browser scripts, translations, styles, and uploaded images.
+- `tests/` — unit and route-level tests.
