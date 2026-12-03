@@ -52,13 +52,20 @@ class CardMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "available card conditions"):
             parse_card_condition("Lightly Played")
 
-    def test_average_image_color_uses_all_rgb_pixels(self):
-        image = Image.new("RGB", (2, 1))
-        image.putdata([(0, 20, 40), (255, 220, 200)])
+    def test_average_image_color_weights_the_upper_half_twice(self):
+        image = Image.new("RGB", (2, 2))
+        image.putdata(
+            [
+                (0, 20, 40),
+                (10, 30, 50),
+                (255, 220, 200),
+                (245, 210, 190),
+            ]
+        )
         image_bytes = BytesIO()
         image.save(image_bytes, format="PNG")
 
-        self.assertEqual(average_image_color(image_bytes.getvalue()), "#807878")
+        self.assertEqual(average_image_color(image_bytes.getvalue()), "#57585F")
 
     def test_average_image_color_rejects_invalid_images(self):
         with self.assertRaisesRegex(ValueError, "could not be decoded"):

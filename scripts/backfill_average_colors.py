@@ -36,7 +36,11 @@ def average_image_file(image_path: Path) -> str:
     return average_image_color(image_path.read_bytes())
 
 
-async def backfill_average_colors(batch_size: int, dry_run: bool) -> int:
+async def backfill_average_colors(
+    batch_size: int,
+    dry_run: bool,
+    recalculate: bool,
+) -> int:
     empty_color = or_(
         Card.average_color.is_(None),
         func.trim(Card.average_color) == "",
@@ -48,11 +52,11 @@ async def backfill_average_colors(batch_size: int, dry_run: bool) -> int:
 
     async with SessionLocal() as session:
         while True:
+            card_query = select(Card.id, Card.picture_path).where(Card.id > last_id)
+            if not recalculate:
+                card_query = card_query.where(empty_color)
             result = await session.execute(
-                select(Card.id, Card.picture_path)
-                .where(Card.id > last_id, empty_color)
-                .order_by(Card.id)
-                .limit(batch_size)
+                card_query.order_by(Card.id).limit(batch_size)
             )
             cards = result.all()
             if not cards:
@@ -80,7 +84,15 @@ async def backfill_average_colors(batch_size: int, dry_run: bool) -> int:
                     await session.commit()
                 updated_count += len(updates)
 
-    action = "Would update" if dry_run else "Updated"
+    action = (
+        "Would recalculate"
+        if dry_run and recalculate
+        else "Would update"
+        if dry_run
+        else "Recalculated"
+        if recalculate
+        else "Updated"
+    )
     print(
         f"{action} {updated_count} cards; "
         f"{missing_image_count} cards have no image; "
@@ -92,9 +104,13 @@ async def backfill_average_colors(batch_size: int, dry_run: bool) -> int:
     return 1 if failed_cards else 0
 
 
-async def run_backfill(batch_size: int, dry_run: bool) -> int:
+async def run_backfill(
+    batch_size: int,
+    dry_run: bool,
+    recalculate: bool,
+) -> int:
     try:
-        return await backfill_average_colors(batch_size, dry_run)
+        return await backfill_average_colors(batch_size, dry_run, recalculate)
     finally:
         await engine.dispose()
 
@@ -115,12 +131,19 @@ def main() -> int:
         action="store_true",
         help="Calculate colors without saving them to the database.",
     )
+    parser.add_argument(
+        "--recalculate",
+        action="store_true",
+        help="Recompute colors for every card with an image, replacing existing values.",
+    )
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("--batch-size must be greater than zero")
 
     engine.echo = False
-    return asyncio.run(run_backfill(args.batch_size, args.dry_run))
+    return asyncio.run(
+        run_backfill(args.batch_size, args.dry_run, args.recalculate)
+    )
 
 
 if __name__ == "__main__":

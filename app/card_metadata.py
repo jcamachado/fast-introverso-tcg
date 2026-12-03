@@ -67,7 +67,32 @@ def average_image_color(image_bytes: bytes) -> str:
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(BytesIO(image_bytes)) as image:
                 image.load()
-                channel_averages = ImageStat.Stat(image.convert("RGB")).mean
+                rgb_image = image.convert("RGB")
+                try:
+                    upper_height = (rgb_image.height + 1) // 2
+                    if upper_height == rgb_image.height:
+                        channel_averages = ImageStat.Stat(rgb_image).mean
+                    else:
+                        with rgb_image.crop(
+                            (0, 0, rgb_image.width, upper_height)
+                        ) as upper_half:
+                            with rgb_image.crop(
+                                (0, upper_height, rgb_image.width, rgb_image.height)
+                            ) as lower_half:
+                                upper_stats = ImageStat.Stat(upper_half)
+                                lower_stats = ImageStat.Stat(lower_half)
+                                upper_pixels = upper_half.width * upper_half.height
+                                lower_pixels = lower_half.width * lower_half.height
+                                total_weight = 2 * upper_pixels + lower_pixels
+                                channel_averages = [
+                                    (2 * upper_sum + lower_sum) / total_weight
+                                    for upper_sum, lower_sum in zip(
+                                        upper_stats.sum,
+                                        lower_stats.sum,
+                                    )
+                                ]
+                finally:
+                    rgb_image.close()
     except (
         Image.DecompressionBombError,
         Image.DecompressionBombWarning,

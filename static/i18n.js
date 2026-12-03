@@ -11,6 +11,7 @@ const englishToPortuguese = {
     "Add from Images": "Adicionar por imagens",
     "Add Cards from Images": "Adicionar cartas por imagens",
     "Crop Image": "Recortar imagem",
+    "CROP IMAGE": "RECORTAR IMAGEM",
     "Admin": "Administração",
     "Edit profile": "Editar perfil",
     "Logout": "Sair",
@@ -24,6 +25,17 @@ const englishToPortuguese = {
     "View My Cards": "Ver minhas cartas",
     "Add New Card": "Adicionar carta",
     "Crop Card Image": "Recortar imagem da carta",
+    "Back to Card": "Voltar à carta",
+    "Save crop": "Salvar recorte",
+    "Adjust the crop and save it to replace this card's image.": "Ajuste o recorte e salve para substituir a imagem desta carta.",
+    "Card image updated": "Imagem da carta atualizada",
+    "Card image updated.": "Imagem da carta atualizada.",
+    "Loading the current card image...": "Carregando a imagem atual da carta...",
+    "Could not load the current card image.": "Não foi possível carregar a imagem atual da carta.",
+    "The save response did not match the selected card.": "A resposta ao salvar não corresponde à carta selecionada.",
+    "Card image not found": "Imagem da carta não encontrada",
+    "Cropped images must be JPEG files.": "As imagens recortadas devem ser arquivos JPEG.",
+    "The uploaded image could not be decoded safely.": "Não foi possível decodificar a imagem enviada com segurança.",
     "Admin Panel": "Painel administrativo",
     "My profile": "Meu perfil",
     "Set your name, profile photo, and social handles.": "Defina seu nome, foto de perfil e redes sociais.",
@@ -362,7 +374,13 @@ const portugueseToEnglish = {
 portugueseToEnglish["Nome da Lojinha"] = "Store name";
 
 function translateDynamic(text, language) {
-    let match = text.match(/^Welcome, (.+)!$/);
+    let match = text.match(/^Crop image: (.+)$/);
+    if (match) return language === "pt-BR" ? `Recortar imagem: ${match[1]}` : text;
+
+    match = text.match(/^Recortar imagem: (.+)$/);
+    if (match && language === "en") return `Crop image: ${match[1]}`;
+
+    match = text.match(/^Welcome, (.+)!$/);
     if (match) return language === "pt-BR" ? `Bem-vindo(a), ${match[1]}!` : text;
 
     match = text.match(/^Bem-vindo\(a\), (.+)!$/);

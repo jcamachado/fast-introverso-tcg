@@ -1022,13 +1022,30 @@ async def get_tcgdex_card(
 @app.get("/cards/crop_card", response_class=HTMLResponse)
 async def crop_card_page(
     request: Request,
+    card_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    crop_card = None
+    if card_id is not None:
+        result = await db.execute(
+            select(Card).where(
+                Card.id == card_id,
+                Card.owner_id == current_user.id,
+            )
+        )
+        crop_card = result.scalar_one_or_none()
+        if crop_card is None:
+            raise HTTPException(status_code=404, detail="Card not found")
+        if _resolve_grid_asset_path(crop_card.picture_path) is None:
+            raise HTTPException(status_code=404, detail="Card image not found")
+
     return templates.TemplateResponse(
         "crop_cards.html",
         {
             "request": request,
-            "user": current_user
+            "user": current_user,
+            "crop_card": crop_card,
         }
     )
 
@@ -1116,6 +1133,71 @@ async def save_cropped_cards(
             {"id": card.id, "name": card.name}
             for card in cards
         ]
+    }
+
+
+@app.put("/api/cards/{card_id}/image")
+async def update_card_image(
+    card_id: int,
+    picture: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    result = await db.execute(
+        select(Card).where(
+            Card.id == card_id,
+            Card.owner_id == current_user.id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    content = await picture.read()
+    if not is_jpeg_upload(picture.content_type, content):
+        raise HTTPException(
+            status_code=415,
+            detail="Cropped images must be JPEG files.",
+        )
+    try:
+        average_color = await run_in_threadpool(average_image_color, content)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=415,
+            detail="The uploaded image could not be decoded safely.",
+        ) from error
+
+    old_image_path = _resolve_grid_asset_path(card.picture_path)
+    filename = f"{uuid.uuid4().hex}.jpg"
+    file_path = os.path.join("static", "uploads", filename)
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+
+    try:
+        with open(file_path, "wb") as image_file:
+            image_file.write(content)
+        card.picture_path = f"uploads/{filename}"
+        card.average_color = average_color
+        card.updated_at = datetime.utcnow()
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        if os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError:
+                logger.exception("Could not remove incomplete card image %s", file_path)
+        raise
+
+    if old_image_path is not None:
+        try:
+            old_image_path.unlink()
+        except OSError:
+            logger.exception("Could not remove replaced card image %s", old_image_path)
+
+    return {
+        "card_id": card.id,
+        "picture_path": card.picture_path,
+        "average_color": card.average_color,
     }
 
 @app.post("/api/crops/download")

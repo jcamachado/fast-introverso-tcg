@@ -1,5 +1,9 @@
     const fileInput = document.getElementById("fileInput");
+    const imageUploadField = document.getElementById("imageUploadField");
     const imageQueue = document.getElementById("imageQueue");
+    const cropTargetCardId = document.getElementById("cropTargetCardId").value;
+    const cropTargetImageUrl = document.getElementById("cropTargetImageUrl").value;
+    const cropTargetName = document.getElementById("cropTargetName").value;
     const imageItemTemplate = document.getElementById("imageItemTemplate");
     const batchToolbar = document.getElementById("batchToolbar");
     const batchSummary = document.getElementById("batchSummary");
@@ -254,9 +258,11 @@
         downloadSelectedButton.textContent = selected.length
             ? `Download selected (${selected.length})`
             : "Download selected";
-        saveSelectedButton.textContent = saveable.length
-            ? `Save selected (${saveable.length})`
-            : "Save selected";
+        saveSelectedButton.textContent = cropTargetCardId
+            ? "Save crop"
+            : saveable.length
+                ? `Save selected (${saveable.length})`
+                : "Save selected";
     }
 
     function updateImageItem(item) {
@@ -780,6 +786,7 @@
             (item) => item.croppedBlob && !item.saved && !item.saving
         );
         if (!saveable.length) return;
+        if (cropTargetCardId && saveable.length !== 1) return;
 
         saveable.forEach((item) => {
             item.saving = true;
@@ -788,13 +795,37 @@
         saveSelectedButton.disabled = true;
 
         try {
-            const response = await fetch("/api/crops/save", {
-                method: "POST",
-                body: createCropUploadForm(saveable)
-            });
+            let endpoint = "/api/crops/save";
+            let method = "POST";
+            let body = createCropUploadForm(saveable);
+            if (cropTargetCardId) {
+                endpoint = `/api/cards/${encodeURIComponent(cropTargetCardId)}/image`;
+                method = "PUT";
+                body = new FormData();
+                body.append(
+                    "picture",
+                    saveable[0].croppedBlob,
+                    `${imageBaseName(saveable[0])}.jpg`
+                );
+            }
+            const response = await fetch(endpoint, { method, body });
             const result = await response.json();
             if (!response.ok) {
                 throw new Error(result.detail || "Could not save the selected crops.");
+            }
+            if (cropTargetCardId) {
+                if (result.card_id !== Number(cropTargetCardId)) {
+                    throw new Error("The save response did not match the selected card.");
+                }
+                saveable[0].saved = true;
+                saveable[0].saving = false;
+                saveable[0].stateText = "Card image updated";
+                updateImageItem(saveable[0]);
+                setBatchStatus("Card image updated.", "success");
+                window.setTimeout(function () {
+                    window.location.assign(`/cards/${encodeURIComponent(cropTargetCardId)}`);
+                }, 400);
+                return;
             }
             if (!Array.isArray(result.cards) || result.cards.length !== saveable.length) {
                 throw new Error("The save response did not match the selected crops.");
@@ -2226,6 +2257,7 @@
     }
 
     fileInput.addEventListener("change", function () {
+        if (cropTargetCardId) return;
         const files = Array.from(fileInput.files || []);
         fileInput.value = "";
         if (!files.length) return;
@@ -2305,3 +2337,31 @@
             )
         );
     });
+
+    if (cropTargetCardId) {
+        imageUploadField.classList.add("hidden");
+        fileInput.disabled = true;
+        toggleSelectionButton.classList.add("hidden");
+        downloadSelectedButton.classList.add("hidden");
+        setBatchStatus("Loading the current card image...", "info");
+        fetch(cropTargetImageUrl, { credentials: "same-origin" })
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error("Could not load the current card image.");
+                }
+                return response.blob();
+            })
+            .then((blob) => {
+                const extension = blob.type === "image/png" ? "png" : "jpg";
+                const file = new File(
+                    [blob],
+                    `${cropTargetName || `Card ${cropTargetCardId}`}.${extension}`,
+                    { type: blob.type }
+                );
+                createImageItem(file);
+                batchStatus.classList.add("hidden");
+            })
+            .catch((error) => {
+                setBatchStatus(error.message, "danger");
+            });
+    }

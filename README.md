@@ -56,6 +56,13 @@ python -m scripts.backfill_average_colors
 
 The backfill only processes cards with an empty average color. It reads card
 images from `static/` and commits updates in batches.
+Use `--recalculate` to recompute every card that has an image, replacing
+existing values. This is useful after changing the color-averaging algorithm:
+
+```bash
+python -m scripts.backfill_average_colors --dry-run --recalculate
+python -m scripts.backfill_average_colors --recalculate
+```
 
 ## Project layout
 
