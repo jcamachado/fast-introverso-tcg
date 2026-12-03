@@ -252,12 +252,16 @@ self.onmessage = async function (event) {
             const lighting = settings.lighting === "even" ? "even" : "uneven";
 
             claheGray = new cv.Mat();
-            const clahe = cv.createCLAHE(
-                clipLimit,
-                new cv.Size(8, 8)
-            );
-            clahe.apply(gray, claheGray);
-            clahe.delete();
+            if (typeof cv.createCLAHE === "function") {
+                const clahe = cv.createCLAHE(
+                    clipLimit,
+                    new cv.Size(8, 8)
+                );
+                clahe.apply(gray, claheGray);
+                clahe.delete();
+            } else {
+                cv.equalizeHist(gray, claheGray);
+            }
             const analysisGray = lighting === "uneven" ? claheGray : gray;
             const adaptive = new cv.Mat();
             cv.adaptiveThreshold(

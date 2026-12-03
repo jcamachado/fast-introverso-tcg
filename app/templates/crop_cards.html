@@ -520,5 +520,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/crop_cards.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script defer src="/static/crop_cards.js"></script>
 {% endblock %}

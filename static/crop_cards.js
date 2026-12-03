@@ -76,6 +76,49 @@
     let candidatePreviewRunId = 0;
     let candidatePreviewQueue = Promise.resolve();
     const borderColors = ["#35d07f", "#ff4d4f", "#4d79ff"];
+    let neuralObjectDetectorPromise = null;
+
+    function loadNeuralObjectDetector() {
+        if (!window.cocoSsd) {
+            throw new Error("The browser object-detection model is unavailable.");
+        }
+        if (!neuralObjectDetectorPromise) {
+            neuralObjectDetectorPromise = window.cocoSsd.load({
+                base: "lite_mobilenet_v2"
+            });
+        }
+        return neuralObjectDetectorPromise;
+    }
+
+    async function detectCardWithNeuralFallback(image, canvas) {
+        const detector = await loadNeuralObjectDetector();
+        const predictions = await detector.detect(image, 20, 0.2);
+        const prediction = predictions
+            .filter((candidate) => candidate.class === "book")
+            .sort((left, right) => right.score - left.score)[0];
+        if (!prediction) return null;
+
+        const [boxX, boxY, boxWidth, boxHeight] = prediction.bbox;
+        const imageWidth = image.naturalWidth || image.width;
+        const imageHeight = image.naturalHeight || image.height;
+        const paddingX = boxWidth * 0.015;
+        const paddingY = boxHeight * 0.015;
+        const left = Math.max(0, boxX - paddingX);
+        const top = Math.max(0, boxY - paddingY);
+        const right = Math.min(imageWidth, boxX + boxWidth + paddingX);
+        const bottom = Math.min(imageHeight, boxY + boxHeight + paddingY);
+        const aspectRatio = (right - left) / (bottom - top);
+        if (aspectRatio < 0.4 || aspectRatio > 1.3) return null;
+
+        const scaleX = canvas.width / imageWidth;
+        const scaleY = canvas.height / imageHeight;
+        return [
+            { x: left * scaleX, y: top * scaleY },
+            { x: right * scaleX, y: top * scaleY },
+            { x: right * scaleX, y: bottom * scaleY },
+            { x: left * scaleX, y: bottom * scaleY }
+        ];
+    }
 
     function imageBaseName(item) {
         return item.file.name.replace(/\.[^.]+$/, "") || "Cropped Card";
@@ -281,6 +324,26 @@
                 icon: "bi-x-circle-fill",
                 color: "text-danger",
                 message: "Card outline not detected"
+            },
+            "manually-edited": {
+                icon: "bi-pencil-fill",
+                color: "text-warning",
+                message: "Card manually edited"
+            },
+            "ai-scanning": {
+                icon: "bi-cpu",
+                color: "text-warning",
+                message: "Trying AI card detection..."
+            },
+            "ai-detected": {
+                icon: "bi-cpu-fill",
+                color: "text-warning",
+                message: "AI card candidate found; review crop"
+            },
+            "ai-error": {
+                icon: "bi-exclamation-triangle-fill",
+                color: "text-danger",
+                message: "AI card detection unavailable"
             }
         }[item.detectionStatus];
 
@@ -293,7 +356,11 @@
         );
         elements.statusIcon.className = `bi ${detectionDisplay.icon} ${detectionDisplay.color}`;
         elements.status.textContent = item.suggestedCropBlob
-            ? "Crop suggestion ready"
+            ? item.detectionStatus === "ai-detected"
+                ? "AI crop suggestion ready; review carefully"
+                : "Crop suggestion ready"
+            : item.detectionStatus === "manually-edited"
+                ? detectionDisplay.message
             : item.cropConfirmed
                 ? "Crop confirmed"
                 : detectionDisplay.message;
@@ -479,20 +546,27 @@
 
         let worker = null;
         let completed = false;
+        let detectionCanvas = null;
+        let neuralFallbackRunning = false;
+        let neuralFallbackTimeout = null;
         const finishDetection = function (
             quad,
             candidates,
             resetWorker = false,
-            detectionCanvas = null
+            resultCanvas = null,
+            usedNeuralFallback = false,
+            neuralFallbackFailed = false
         ) {
             if (completed) return;
             completed = true;
             clearTimeout(timeoutId);
+            clearTimeout(neuralFallbackTimeout);
             if (resetWorker && worker) {
                 worker.terminate();
                 if (automaticDetectionWorker === worker) {
                     automaticDetectionWorker = null;
                 }
+                worker = null;
             }
             if (quad) {
                 item.autoDetectedQuad = quad.map((point) => ({ ...point }));
@@ -521,8 +595,20 @@
                 }
                 item.selectedCandidateIndex = 0;
             }
-            item.detectionStatus = quad ? "detected" : "not-detected";
-            item.stateText = quad ? "Card outline detected" : "Card outline not detected";
+            item.detectionStatus = neuralFallbackFailed
+                ? "ai-error"
+                : quad
+                    ? usedNeuralFallback
+                        ? "ai-detected"
+                        : "detected"
+                    : "not-detected";
+            item.stateText = neuralFallbackFailed
+                ? "AI card detection unavailable"
+                : quad
+                    ? usedNeuralFallback
+                        ? "AI card candidate found"
+                        : "Card outline detected"
+                    : "Card outline not detected";
 
             if (activeItem === item && editorOpen) {
                 if (
@@ -532,9 +618,17 @@
                     item.cropMode !== "none"
                 ) {
                     applyAutomaticDetectionToActiveEditor(item);
+                    if (usedNeuralFallback) {
+                        showStatus(
+                            "AI found a possible card. Review the crop carefully.",
+                            "warning"
+                        );
+                    }
                 } else if (!quad) {
                     showStatus(
-                        "Card outline not detected. Adjust the crop corners manually.",
+                        neuralFallbackFailed
+                            ? "AI detection unavailable. Adjust the crop corners manually."
+                            : "Card outline not detected. Adjust the crop corners manually.",
                         "warning"
                     );
                 }
@@ -553,13 +647,16 @@
             const automaticCropQuad = quad;
             if (
                 quad &&
-                detectionCanvas &&
-                worker &&
+                resultCanvas &&
                 automaticCropQuad &&
                 !item.manualEdited &&
                 item.cropMode === "auto"
             ) {
-                createAutomaticCropBlob(detectionCanvas, automaticCropQuad, worker)
+                if (!worker) {
+                    worker = createDetectionWorker();
+                    automaticDetectionWorker = worker;
+                }
+                createAutomaticCropBlob(resultCanvas, automaticCropQuad, worker)
                     .then((blob) => {
                         if (item.manualEdited || item.cropMode !== "auto") return;
                         item.suggestedCropBlob = blob;
@@ -586,8 +683,50 @@
             completeDetection();
         };
 
+        const runNeuralFallback = function (canvas) {
+            if (completed || neuralFallbackRunning) return;
+            if (!canvas) {
+                finishDetection(null, [], true, null, false, true);
+                return;
+            }
+
+            neuralFallbackRunning = true;
+            clearTimeout(timeoutId);
+            if (worker) {
+                worker.terminate();
+                if (automaticDetectionWorker === worker) {
+                    automaticDetectionWorker = null;
+                }
+                worker = null;
+            }
+            item.detectionStatus = "ai-scanning";
+            item.stateText = "Trying AI card detection";
+            updateImageItem(item);
+            neuralFallbackTimeout = setTimeout(function () {
+                finishDetection(null, [], true, canvas, false, true);
+            }, 30000);
+            detectCardWithNeuralFallback(image, canvas)
+                .then((quad) => {
+                    finishDetection(
+                        quad,
+                        quad ? [quad] : [],
+                        true,
+                        canvas,
+                        !!quad
+                    );
+                })
+                .catch((error) => {
+                    console.error(error);
+                    finishDetection(null, [], true, canvas, false, true);
+                });
+        };
+
         const timeoutId = setTimeout(function () {
-            finishDetection(null, [], true);
+            if (detectionCanvas) {
+                runNeuralFallback(detectionCanvas);
+            } else {
+                finishDetection(null, [], true);
+            }
         }, 20000);
         const image = new Image();
         image.onload = function () {
@@ -600,6 +739,7 @@
                 const canvas = document.createElement("canvas");
                 canvas.width = Math.round(image.naturalWidth * scale);
                 canvas.height = Math.round(image.naturalHeight * scale);
+                detectionCanvas = canvas;
                 const context = canvas.getContext("2d", { willReadFrequently: true });
                 if (!context) {
                     throw new Error("Unable to create a canvas for card detection.");
@@ -618,16 +758,21 @@
                     if (event.data.error) {
                         console.error(new Error(event.data.error));
                     }
+                    if (!event.data.quad) {
+                        runNeuralFallback(canvas);
+                        return;
+                    }
                     finishDetection(
-                        event.data.quad || null,
+                        event.data.quad,
                         event.data.candidates || [],
                         !!event.data.error,
-                        canvas
+                        canvas,
+                        false
                     );
                 };
                 worker.onerror = function (event) {
                     console.error(event);
-                    finishDetection(null, [], true);
+                    runNeuralFallback(canvas);
                 };
                 worker.postMessage(
                     { action: "detect", imageData: imageData },
@@ -635,7 +780,11 @@
                 );
             } catch (error) {
                 console.error(error);
-                finishDetection(null, [], true);
+                if (detectionCanvas) {
+                    runNeuralFallback(detectionCanvas);
+                } else {
+                    finishDetection(null, [], true);
+                }
             }
         };
         image.onerror = function () {
@@ -1111,6 +1260,7 @@
         item.suggestedCropBlob = null;
         item.cropConfirmed = false;
         item.manualEdited = false;
+        item.detectionStatus = item.autoDetectedQuad ? "detected" : "not-detected";
         item.rotationDegrees = 0;
         item.detectedQuad = item.autoDetectedQuad
             ? item.autoDetectedQuad.map((point) => ({ ...point }))
@@ -1554,7 +1704,7 @@
     }
 
     function createDetectionWorker() {
-        return new Worker("/static/crop_detection_worker.js");
+        return new Worker("/static/crop_detection_worker.js?v=2");
     }
     function selectCandidate(index) {
         const changed = index !== selectedCandidateIndex;
@@ -1700,36 +1850,110 @@
         showStatus("Scanning the image for a card border...", "info");
 
         const worker = createDetectionWorker();
-        const workerTimeout = setTimeout(function () {
+        let workerTimeout = null;
+        let neuralFallbackTimeout = null;
+        let neuralFallbackStarted = false;
+        let neuralFallbackExpired = false;
+        const tryNeuralFallback = function () {
+            if (
+                requestId !== detectionRequestId ||
+                !activeItem ||
+                neuralFallbackStarted
+            ) return;
+
+            neuralFallbackStarted = true;
+            clearTimeout(workerTimeout);
             worker.terminate();
-            if (requestId !== detectionRequestId) return;
-            clearOverlay();
-            confirmButton.disabled = true;
-            adjustCornersButton.textContent = "Manual adjustment";
-            activeItem.stateText = "Manual crop needed";
-            activeItem.detectionStatus = "not-detected";
+            activeItem.stateText = "Trying AI card detection";
+            activeItem.detectionStatus = "ai-scanning";
             updateImageItem(activeItem);
-            detectedActions.classList.remove("hidden");
-            showStatus(
-                "Card detection timed out. Select Manual adjustment to set the crop corners.",
-                "warning"
-            );
-        }, 20000);
+            showStatus("Trying AI card detection...", "info");
+            neuralFallbackTimeout = setTimeout(function () {
+                if (requestId !== detectionRequestId || !activeItem) return;
+                neuralFallbackExpired = true;
+                activeItem.stateText = "AI card detection unavailable";
+                activeItem.detectionStatus = "ai-error";
+                updateImageItem(activeItem);
+                detectedActions.classList.remove("hidden");
+                showStatus(
+                    "AI detection unavailable. Adjust the crop corners manually.",
+                    "warning"
+                );
+            }, 30000);
+            detectCardWithNeuralFallback(sourceCanvas, sourceCanvas)
+                .then((quad) => {
+                    clearTimeout(neuralFallbackTimeout);
+                    if (
+                        neuralFallbackExpired ||
+                        requestId !== detectionRequestId ||
+                        !activeItem
+                    ) return;
+                    if (!quad) {
+                        clearOverlay();
+                        confirmButton.disabled = true;
+                        activeItem.stateText = "Manual crop needed";
+                        activeItem.detectionStatus = "not-detected";
+                        updateImageItem(activeItem);
+                        detectedActions.classList.remove("hidden");
+                        showStatus(
+                            "Card not found. Select Manual adjustment to set the crop corners.",
+                            "warning"
+                        );
+                        return;
+                    }
+
+                    detectedQuad = quad;
+                    detectedCandidates = [quad];
+                    selectedCandidateIndex = 0;
+                    activeItem.autoDetectedQuad = quad.map((point) => ({ ...point }));
+                    activeItem.autoDetectedCandidates = [
+                        quad.map((point) => ({ ...point }))
+                    ];
+                    activeItem.manualEdited = false;
+                    activeItem.stateText = "AI card candidate found";
+                    activeItem.detectionStatus = "ai-detected";
+                    if (activeItem.cropMode === null) activeItem.cropMode = "auto";
+                    confirmButton.disabled = false;
+                    adjustCornersButton.textContent = "Manual adjustment";
+                    renderCandidatePreviews(detectedCandidates);
+                    drawDetectedCandidates(detectedCandidates);
+                    captureActiveItemState();
+                    detectedActions.classList.remove("hidden");
+                    showStatus(
+                        "AI found a possible card. Review the crop carefully.",
+                        "warning"
+                    );
+                })
+                .catch((error) => {
+                    clearTimeout(neuralFallbackTimeout);
+                    console.error(error);
+                    if (
+                        neuralFallbackExpired ||
+                        requestId !== detectionRequestId ||
+                        !activeItem
+                    ) return;
+                    clearOverlay();
+                    confirmButton.disabled = true;
+                    activeItem.stateText = "AI card detection unavailable";
+                    activeItem.detectionStatus = "ai-error";
+                    updateImageItem(activeItem);
+                    detectedActions.classList.remove("hidden");
+                    showStatus(
+                        "AI detection unavailable. Adjust the crop corners manually.",
+                        "warning"
+                    );
+                });
+        };
+        workerTimeout = setTimeout(tryNeuralFallback, 20000);
         worker.onmessage = function (event) {
             clearTimeout(workerTimeout);
             worker.terminate();
             if (requestId !== detectionRequestId) return;
+            if (event.data.error) {
+                console.error(new Error(event.data.error));
+            }
             if (!event.data.quad) {
-                activeItem.autoDetectedQuad = null;
-                activeItem.autoDetectedCandidates = [];
-                clearOverlay();
-                confirmButton.disabled = true;
-                adjustCornersButton.textContent = "Manual adjustment";
-                activeItem.stateText = "Manual crop needed";
-                activeItem.detectionStatus = "not-detected";
-                updateImageItem(activeItem);
-                detectedActions.classList.remove("hidden");
-                showStatus("Card not found. Select Manual adjustment to set the crop corners.", "warning");
+                tryNeuralFallback();
                 return;
             }
 
@@ -1765,14 +1989,7 @@
             worker.terminate();
             if (requestId !== detectionRequestId) return;
             console.error(event);
-            clearOverlay();
-            confirmButton.disabled = true;
-            adjustCornersButton.textContent = "Manual adjustment";
-            activeItem.stateText = "Manual crop needed";
-            activeItem.detectionStatus = "not-detected";
-            updateImageItem(activeItem);
-            detectedActions.classList.remove("hidden");
-            showStatus("Card detection failed. Select Manual adjustment to set the crop corners.", "warning");
+            tryNeuralFallback();
         };
 
         const context = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -2067,6 +2284,14 @@
         }
 
         const cropItem = activeItem;
+        const manuallyCropped = Boolean(
+            activeItem &&
+            (
+                activeItem.manualEdited ||
+                activeItem.cropMode === "manual" ||
+                activeItem.detectionStatus === "not-detected"
+            )
+        );
         let worker = null;
         let workerTimeout = null;
         if (activeItem) activeItem.manualEdited = true;
@@ -2181,7 +2406,12 @@
                     activeItem.croppedBlob = blob;
                     activeItem.suggestedCropBlob = null;
                     activeItem.cropConfirmed = true;
-                    activeItem.stateText = "Crop ready";
+                    activeItem.detectionStatus = manuallyCropped
+                        ? "manually-edited"
+                        : "detected";
+                    activeItem.stateText = manuallyCropped
+                        ? "Card manually edited"
+                        : "Crop ready";
                     showStatus("Crop ready.", "success");
                     closeActiveEditor();
                 }, "image/jpeg", 0.92);
