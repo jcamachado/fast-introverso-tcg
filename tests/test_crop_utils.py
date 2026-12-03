@@ -1,5 +1,12 @@
+import asyncio
+from io import BytesIO
 import unittest
+from types import SimpleNamespace
+from zipfile import ZipFile
 
+from starlette.datastructures import Headers, UploadFile
+
+from app.main import download_cropped_cards
 from app.crop_utils import card_image_extension, card_name_from_filename, is_jpeg_upload
 
 
@@ -37,6 +44,40 @@ class CropUploadTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             card_image_extension("image/jpeg", b"not an image")
+
+    def test_download_zip_includes_cropped_and_original_image_formats(self):
+        cropped_jpeg = b"\xff\xd8\xffcropped"
+        original_png = b"\x89PNG\r\n\x1a\noriginal"
+        pictures = [
+            UploadFile(
+                file=BytesIO(cropped_jpeg),
+                filename="Cropped.jpg",
+                headers=Headers({"content-type": "image/jpeg"}),
+            ),
+            UploadFile(
+                file=BytesIO(original_png),
+                filename="NotDetected.png",
+                headers=Headers({"content-type": "image/png"}),
+            ),
+        ]
+
+        response = asyncio.run(
+            download_cropped_cards(
+                names=["Cropped", "NotDetected"],
+                pictures=pictures,
+                current_user=SimpleNamespace(id=1),
+            )
+        )
+
+        self.assertEqual(response.media_type, "application/zip")
+        self.assertEqual(
+            response.headers["content-disposition"],
+            'attachment; filename="cartas_recortadas.zip"',
+        )
+        with ZipFile(BytesIO(response.body)) as archive:
+            self.assertEqual(archive.namelist(), ["Cropped.jpg", "NotDetected.png"])
+            self.assertEqual(archive.read("Cropped.jpg"), cropped_jpeg)
+            self.assertEqual(archive.read("NotDetected.png"), original_png)
 
 
 if __name__ == "__main__":

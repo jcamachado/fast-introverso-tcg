@@ -9,10 +9,12 @@ from sqlalchemy import (
     JSON,
     String,
     UniqueConstraint,
+    false,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, validates
 from sqlalchemy.sql import func
 from app.database import Base
+from app.card_metadata import validate_energy_type_ids
 
 class User(Base):
     __tablename__ = "users"
@@ -67,6 +69,35 @@ class Card(Base):
     collection_name = Column(String(50), nullable=True)
     number = Column(String(20), nullable=True)
     collection_number = Column(String(20), nullable=True)
+    pokedex_id = Column(Integer, nullable=True)
+    evolution_line_id = Column(Integer, nullable=True)
+    evolution_line_position = Column(String(30), nullable=True)
+    condition = Column(String(30), nullable=True)
+    artist = Column(String(100), nullable=True)
+    is_ex = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_big_ex = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_mega = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_v = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_vmax = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_vstar = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_delta_species = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_team_rocket = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_shiny = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_radiant = Column(Boolean, nullable=False, default=False, server_default=false())
+    set_code = Column(String(30), nullable=True)
+    is_dark = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_light = Column(Boolean, nullable=False, default=False, server_default=false())
+    release_year = Column(Integer, nullable=True)
+    stamp = Column(String(50), nullable=True)
+    holo_type = Column(String(50), nullable=True, default=None)
+    card_owner_id = Column(Integer, nullable=True)
+    energy_types = Column(JSON, nullable=True)
+    average_color = Column(String(7), nullable=True)
+    extra_text_name = Column(String(100), nullable=True)
+    rarity = Column(Integer, nullable=True)
+    hp = Column(Integer, nullable=True)
+    level = Column(Integer, nullable=True)
+    origin_region = Column(Integer, nullable=True)
     picture_path = Column(String(255), nullable=True)
     quantity = Column(Integer, default=1)
     value = Column(Float, default=0.0)
@@ -85,3 +116,8 @@ class Card(Base):
     # Relationships
     owner = relationship("User", back_populates="cards")
     group = relationship("CardGroup", back_populates="cards")
+
+    @validates("energy_types")
+    def validate_energy_types(self, _key, value):
+        del _key
+        return validate_energy_type_ids(value)

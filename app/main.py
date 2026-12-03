@@ -23,7 +23,7 @@ import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, Iterator, List, Optional
+from typing import BinaryIO, Iterator, List, Optional, Tuple
 import json
 from dotenv import load_dotenv
 from starlette.concurrency import run_in_threadpool
@@ -40,6 +40,7 @@ from app.card_updates import (
     persist_card_quantity,
     persist_card_value,
 )
+from app.card_metadata import parse_average_color, parse_energy_types
 from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
 from app.admin import setup_admin
 from app.tcgdex import (
@@ -152,6 +153,50 @@ async def startup():
                 )
 
         await conn.run_sync(add_missing_card_language)
+
+        def add_missing_card_metadata_columns(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            card_metadata_columns = {
+                "pokedex_id": "INTEGER",
+                "evolution_line_id": "INTEGER",
+                "evolution_line_position": "VARCHAR(30)",
+                "condition": "VARCHAR(30)",
+                "artist": "VARCHAR(100)",
+                "is_ex": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_big_ex": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_mega": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_v": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_vmax": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_vstar": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_delta_species": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_team_rocket": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_shiny": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_radiant": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "set_code": "VARCHAR(30)",
+                "is_dark": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_light": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "release_year": "INTEGER",
+                "stamp": "VARCHAR(50)",
+                "holo_type": "VARCHAR(50)",
+                "card_owner_id": "INTEGER",
+                "energy_types": "JSON",
+                "average_color": "VARCHAR(7)",
+                "extra_text_name": "VARCHAR(100)",
+                "rarity": "INTEGER",
+                "hp": "INTEGER",
+                "level": "INTEGER",
+                "origin_region": "INTEGER",
+            }
+            for name, column_type in card_metadata_columns.items():
+                if name not in columns:
+                    sync_conn.exec_driver_sql(
+                        f"ALTER TABLE cards ADD COLUMN {name} {column_type}"
+                    )
+
+        await conn.run_sync(add_missing_card_metadata_columns)
 
         def add_missing_card_group_column(sync_conn):
             columns = {
@@ -859,11 +904,15 @@ async def crop_card_page(
         }
     )
 
-async def read_cropped_uploads(names: List[str], pictures: List[UploadFile]):
+async def read_crop_image_uploads(
+    names: List[str],
+    pictures: List[UploadFile],
+    allow_original_formats: bool = False,
+) -> List[Tuple[str, bytes, str]]:
     if not pictures or len(names) != len(pictures):
         raise HTTPException(
             status_code=422,
-            detail="Each cropped image must have a matching filename."
+            detail="Each image must have a matching filename."
         )
 
     uploads = []
@@ -874,12 +923,19 @@ async def read_cropped_uploads(names: List[str], pictures: List[UploadFile]):
             raise HTTPException(status_code=422, detail=str(error)) from error
 
         content = await picture.read()
-        if not is_jpeg_upload(picture.content_type, content):
-            raise HTTPException(
-                status_code=415,
-                detail="Cropped images must be JPEG files."
-            )
-        uploads.append((card_name, content))
+        if allow_original_formats:
+            try:
+                extension = card_image_extension(picture.content_type, content)
+            except ValueError as error:
+                raise HTTPException(status_code=415, detail=str(error)) from error
+        else:
+            if not is_jpeg_upload(picture.content_type, content):
+                raise HTTPException(
+                    status_code=415,
+                    detail="Cropped images must be JPEG files."
+                )
+            extension = ".jpg"
+        uploads.append((card_name, content, extension))
     return uploads
 
 @app.post("/api/crops/save")
@@ -889,14 +945,14 @@ async def save_cropped_cards(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    uploads = await read_cropped_uploads(names, pictures)
+    uploads = await read_crop_image_uploads(names, pictures)
     cards = []
     written_paths = []
     os.makedirs("static/uploads", exist_ok=True)
 
     try:
-        for name, content in uploads:
-            filename = f"{uuid.uuid4().hex}.jpg"
+        for name, content, extension in uploads:
+            filename = f"{uuid.uuid4().hex}{extension}"
             file_path = os.path.join("static", "uploads", filename)
             written_paths.append(file_path)
             with open(file_path, "wb") as image_file:
@@ -929,16 +985,20 @@ async def download_cropped_cards(
     pictures: List[UploadFile] = File(...),
     current_user: User = Depends(get_current_user)
 ):
-    uploads = await read_cropped_uploads(names, pictures)
+    uploads = await read_crop_image_uploads(
+        names,
+        pictures,
+        allow_original_formats=True,
+    )
     archive = BytesIO()
     used_names = set()
 
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-        for name, content in uploads:
-            archive_name = f"{name}.jpg"
+        for name, content, extension in uploads:
+            archive_name = f"{name}{extension}"
             suffix = 2
             while archive_name in used_names:
-                archive_name = f"{name} ({suffix}).jpg"
+                archive_name = f"{name} ({suffix}){extension}"
                 suffix += 1
             used_names.add(archive_name)
             zip_file.writestr(archive_name, content)
@@ -946,7 +1006,7 @@ async def download_cropped_cards(
     return Response(
         content=archive.getvalue(),
         media_type="application/zip",
-        headers={"Content-Disposition": 'attachment; filename="cropped-cards.zip"'}
+        headers={"Content-Disposition": 'attachment; filename="cartas_recortadas.zip"'}
     )
 
 @app.post("/cards/create")
@@ -955,6 +1015,35 @@ async def create_card(
     name: str = Form(...),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
+    pokedex_id: Optional[int] = Form(None),
+    evolution_line_id: Optional[int] = Form(None),
+    evolution_line_position: Optional[str] = Form(None, max_length=30),
+    condition: Optional[str] = Form(None, max_length=30),
+    artist: Optional[str] = Form(None, max_length=100),
+    is_ex: bool = Form(False),
+    is_big_ex: bool = Form(False),
+    is_mega: bool = Form(False),
+    is_v: bool = Form(False),
+    is_vmax: bool = Form(False),
+    is_vstar: bool = Form(False),
+    is_delta_species: bool = Form(False),
+    is_team_rocket: bool = Form(False),
+    is_shiny: bool = Form(False),
+    is_radiant: bool = Form(False),
+    set_code: Optional[str] = Form(None, max_length=30),
+    is_dark: bool = Form(False),
+    is_light: bool = Form(False),
+    release_year: Optional[int] = Form(None),
+    stamp: Optional[str] = Form(None, max_length=50),
+    holo_type: Optional[str] = Form(None, max_length=50),
+    card_owner_id: Optional[int] = Form(None, ge=1),
+    energy_types: Optional[str] = Form(None),
+    average_color: Optional[str] = Form(None, max_length=7),
+    extra_text_name: Optional[str] = Form(None, max_length=100),
+    rarity: Optional[int] = Form(None),
+    hp: Optional[int] = Form(None),
+    level: Optional[int] = Form(None),
+    origin_region: Optional[int] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
@@ -967,6 +1056,12 @@ async def create_card(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    try:
+        energy_type_ids = parse_energy_types(energy_types)
+        normalized_average_color = parse_average_color(average_color)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     group = await get_owned_card_group(db, current_user.id, group_id)
 
     # Handle image upload
@@ -992,6 +1087,35 @@ async def create_card(
         name=name,
         display_name=display_name.strip() or None if display_name else None,
         language=language.strip() or None if language else None,
+        pokedex_id=pokedex_id,
+        evolution_line_id=evolution_line_id,
+        evolution_line_position=(evolution_line_position or "").strip() or None,
+        condition=(condition or "").strip() or None,
+        artist=(artist or "").strip() or None,
+        is_ex=is_ex,
+        is_big_ex=is_big_ex,
+        is_mega=is_mega,
+        is_v=is_v,
+        is_vmax=is_vmax,
+        is_vstar=is_vstar,
+        is_delta_species=is_delta_species,
+        is_team_rocket=is_team_rocket,
+        is_shiny=is_shiny,
+        is_radiant=is_radiant,
+        set_code=(set_code or "").strip() or None,
+        is_dark=is_dark,
+        is_light=is_light,
+        release_year=release_year,
+        stamp=(stamp or "").strip() or None,
+        holo_type=(holo_type or "").strip() or None,
+        card_owner_id=card_owner_id,
+        energy_types=energy_type_ids,
+        average_color=normalized_average_color,
+        extra_text_name=(extra_text_name or "").strip() or None,
+        rarity=rarity,
+        hp=hp,
+        level=level,
+        origin_region=origin_region,
         variant=variant,
         collection_name=collection_name,
         number=number,
@@ -1038,6 +1162,35 @@ async def edit_card(
     name: str = Form(...),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
+    pokedex_id: Optional[int] = Form(None),
+    evolution_line_id: Optional[int] = Form(None),
+    evolution_line_position: Optional[str] = Form(None, max_length=30),
+    condition: Optional[str] = Form(None, max_length=30),
+    artist: Optional[str] = Form(None, max_length=100),
+    is_ex: bool = Form(False),
+    is_big_ex: bool = Form(False),
+    is_mega: bool = Form(False),
+    is_v: bool = Form(False),
+    is_vmax: bool = Form(False),
+    is_vstar: bool = Form(False),
+    is_delta_species: bool = Form(False),
+    is_team_rocket: bool = Form(False),
+    is_shiny: bool = Form(False),
+    is_radiant: bool = Form(False),
+    set_code: Optional[str] = Form(None, max_length=30),
+    is_dark: bool = Form(False),
+    is_light: bool = Form(False),
+    release_year: Optional[int] = Form(None),
+    stamp: Optional[str] = Form(None, max_length=50),
+    holo_type: Optional[str] = Form(None, max_length=50),
+    card_owner_id: Optional[int] = Form(None, ge=1),
+    energy_types: Optional[str] = Form(None),
+    average_color: Optional[str] = Form(None, max_length=7),
+    extra_text_name: Optional[str] = Form(None, max_length=100),
+    rarity: Optional[int] = Form(None),
+    hp: Optional[int] = Form(None),
+    level: Optional[int] = Form(None),
+    origin_region: Optional[int] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
@@ -1057,13 +1210,48 @@ async def edit_card(
     
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
-    
+
+    try:
+        energy_type_ids = parse_energy_types(energy_types)
+        normalized_average_color = parse_average_color(average_color)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     group = await get_owned_card_group(db, current_user.id, group_id)
 
     # Update fields
     card.name = name
     card.display_name = display_name.strip() or None if display_name else None
     card.language = language.strip() or None if language else None
+    card.pokedex_id = pokedex_id
+    card.evolution_line_id = evolution_line_id
+    card.evolution_line_position = (evolution_line_position or "").strip() or None
+    card.condition = (condition or "").strip() or None
+    card.artist = (artist or "").strip() or None
+    card.is_ex = is_ex
+    card.is_big_ex = is_big_ex
+    card.is_mega = is_mega
+    card.is_v = is_v
+    card.is_vmax = is_vmax
+    card.is_vstar = is_vstar
+    card.is_delta_species = is_delta_species
+    card.is_team_rocket = is_team_rocket
+    card.is_shiny = is_shiny
+    card.is_radiant = is_radiant
+    card.set_code = (set_code or "").strip() or None
+    card.is_dark = is_dark
+    card.is_light = is_light
+    card.release_year = release_year
+    card.stamp = (stamp or "").strip() or None
+    card.holo_type = (holo_type or "").strip() or None
+    card.card_owner_id = card_owner_id
+    card.energy_types = energy_type_ids
+    card.average_color = normalized_average_color
+    card.extra_text_name = (extra_text_name or "").strip() or None
+    card.rarity = rarity
+    card.hp = hp
+    card.level = level
+    card.origin_region = origin_region
     card.group_id = group.id if group else None
     card.variant = variant
     card.collection_name = collection_name

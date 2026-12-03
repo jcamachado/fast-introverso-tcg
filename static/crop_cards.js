@@ -4,6 +4,7 @@
     const batchToolbar = document.getElementById("batchToolbar");
     const batchSummary = document.getElementById("batchSummary");
     const batchStatus = document.getElementById("batchStatus");
+    const toggleSelectionButton = document.getElementById("toggleSelectionButton");
     const downloadSelectedButton = document.getElementById("downloadSelectedButton");
     const saveSelectedButton = document.getElementById("saveSelectedButton");
     const editorPanel = document.getElementById("editorPanel");
@@ -71,6 +72,7 @@
     const automaticDetectionQueue = [];
     let automaticDetectionRunning = false;
     let automaticDetectionWorker = null;
+    let downloadingSelected = false;
     let candidatePreviewRunId = 0;
     let candidatePreviewQueue = Promise.resolve();
     const borderColors = ["#35d07f", "#ff4d4f", "#4d79ff"];
@@ -234,16 +236,23 @@
 
     function updateBatchActions() {
         const selected = imageItems.filter((item) => item.selected);
-        const cropped = selected.filter((item) => item.croppedBlob);
-        const saveable = cropped.filter((item) => !item.saved && !item.saving);
+        const cropped = selected.filter(
+            (item) => item.croppedBlob || item.suggestedCropBlob
+        );
+        const saveable = selected.filter(
+            (item) => item.croppedBlob && !item.saved && !item.saving
+        );
+        const allSelected = imageItems.length > 0 && selected.length === imageItems.length;
 
         batchToolbar.classList.toggle("hidden", imageItems.length === 0);
         batchSummary.textContent =
             `${selected.length} selected; ${cropped.length} cropped`;
-        downloadSelectedButton.disabled = cropped.length === 0;
+        toggleSelectionButton.disabled = imageItems.length === 0;
+        toggleSelectionButton.textContent = allSelected ? "Deselect All" : "Select All";
+        downloadSelectedButton.disabled = selected.length === 0 || downloadingSelected;
         saveSelectedButton.disabled = saveable.length === 0;
-        downloadSelectedButton.textContent = cropped.length
-            ? `Download selected (${cropped.length})`
+        downloadSelectedButton.textContent = selected.length
+            ? `Download selected (${selected.length})`
             : "Download selected";
         saveSelectedButton.textContent = saveable.length
             ? `Save selected (${saveable.length})`
@@ -283,7 +292,11 @@
             `Select ${item.file.name} for bulk actions`
         );
         elements.statusIcon.className = `bi ${detectionDisplay.icon} ${detectionDisplay.color}`;
-        elements.status.textContent = detectionDisplay.message;
+        elements.status.textContent = item.suggestedCropBlob
+            ? "Crop suggestion ready"
+            : item.cropConfirmed
+                ? "Crop confirmed"
+                : detectionDisplay.message;
         elements.crop.textContent = item.cropMode === "manual"
             ? "Cancel crop"
             : item === activeItem && editorOpen
@@ -296,17 +309,28 @@
                 : `Edit crop for ${item.file.name}`
         );
         elements.crop.disabled = item.saved;
-        elements.download.disabled = !item.croppedBlob;
+        elements.confirmSuggestion.classList.toggle(
+            "hidden",
+            !item.suggestedCropBlob
+        );
+        elements.rejectSuggestion.classList.toggle(
+            "hidden",
+            !item.suggestedCropBlob
+        );
+        elements.download.disabled = !item.croppedBlob && !item.suggestedCropBlob;
         elements.save.disabled = !item.croppedBlob || item.saved || item.saving;
 
-        if (item.croppedBlob) {
-            if (item.thumbnailBlob !== item.croppedBlob) {
+        const previewBlob = item.croppedBlob || item.suggestedCropBlob;
+        if (previewBlob) {
+            if (item.thumbnailBlob !== previewBlob) {
                 if (item.thumbnailUrl) URL.revokeObjectURL(item.thumbnailUrl);
-                item.thumbnailBlob = item.croppedBlob;
-                item.thumbnailUrl = URL.createObjectURL(item.croppedBlob);
+                item.thumbnailBlob = previewBlob;
+                item.thumbnailUrl = URL.createObjectURL(previewBlob);
             }
             elements.thumbnail.src = item.thumbnailUrl;
-            elements.thumbnail.alt = `Cropped preview of ${item.file.name}`;
+            elements.thumbnail.alt = item.suggestedCropBlob
+                ? `Suggested crop preview of ${item.file.name}`
+                : `Cropped preview of ${item.file.name}`;
         } else {
             if (item.thumbnailUrl) URL.revokeObjectURL(item.thumbnailUrl);
             item.thumbnailUrl = null;
@@ -317,6 +341,39 @@
 
         item.element.classList.toggle("active", item === activeItem && editorOpen);
         updateBatchActions();
+    }
+
+    function confirmCropSuggestion(item) {
+        if (!item.suggestedCropBlob) return;
+
+        item.croppedBlob = item.suggestedCropBlob;
+        item.suggestedCropBlob = null;
+        item.cropConfirmed = true;
+        item.stateText = "Crop confirmed";
+        if (activeItem === item && editorOpen) {
+            croppedBlob = item.croppedBlob;
+            manualToolsVisible = false;
+            manualAdjustmentActive = false;
+            item.manualToolsVisible = false;
+            item.manualAdjustmentActive = false;
+            renderStoredCrop(croppedBlob);
+            showStatus("Crop confirmed", "success");
+            closeActiveEditor();
+        } else {
+            updateImageItem(item);
+        }
+    }
+
+    function rejectCropSuggestion(item) {
+        if (!item.suggestedCropBlob) return;
+
+        item.suggestedCropBlob = null;
+        item.croppedBlob = null;
+        item.cropConfirmed = false;
+        item.cropMode = "none";
+        item.stateText = "Crop suggestion rejected";
+        if (activeItem === item && editorOpen) croppedBlob = null;
+        updateImageItem(item);
     }
 
     function createImageItem(file) {
@@ -334,6 +391,8 @@
             elements: elements,
             stateText: "Scanning",
             detectionStatus: "queued",
+            detectionPromise: null,
+            resolveDetection: null,
             rotationDegrees: 0,
             detectedQuad: null,
             detectedCandidates: [],
@@ -344,6 +403,8 @@
             manualToolsVisible: false,
             manualAdjustmentActive: false,
             croppedBlob: null,
+            suggestedCropBlob: null,
+            cropConfirmed: false,
             thumbnailBlob: null,
             thumbnailUrl: null,
             saved: false,
@@ -371,10 +432,19 @@
             }
             item.cropMode = "manual";
             item.croppedBlob = null;
+            item.suggestedCropBlob = null;
+            item.cropConfirmed = false;
             activateImageItem(item, true);
             updateImageItem(item);
         });
+        elements.confirmSuggestion.addEventListener("click", function () {
+            confirmCropSuggestion(item);
+        });
+        elements.rejectSuggestion.addEventListener("click", function () {
+            rejectCropSuggestion(item);
+        });
         elements.download.addEventListener("click", function () {
+            if (item.suggestedCropBlob) confirmCropSuggestion(item);
             if (item.croppedBlob) {
                 downloadBlob(item.croppedBlob, `${imageBaseName(item)}.jpg`);
             }
@@ -391,6 +461,9 @@
     }
 
     function queueAutomaticDetection(item) {
+        item.detectionPromise = new Promise((resolve) => {
+            item.resolveDetection = resolve;
+        });
         automaticDetectionQueue.push(item);
         processAutomaticDetectionQueue();
     }
@@ -406,7 +479,12 @@
 
         let worker = null;
         let completed = false;
-        const finishDetection = function (quad, candidates, resetWorker = false) {
+        const finishDetection = function (
+            quad,
+            candidates,
+            resetWorker = false,
+            detectionCanvas = null
+        ) {
             if (completed) return;
             completed = true;
             clearTimeout(timeoutId);
@@ -462,9 +540,50 @@
                 }
             }
 
+            const completeDetection = () => {
+                updateImageItem(item);
+                item.detectionPromise = null;
+                item.resolveDetection?.();
+                item.resolveDetection = null;
+                automaticDetectionRunning = false;
+                processAutomaticDetectionQueue();
+            };
+
             updateImageItem(item);
-            automaticDetectionRunning = false;
-            processAutomaticDetectionQueue();
+            const automaticCropQuad = quad;
+            if (
+                quad &&
+                detectionCanvas &&
+                worker &&
+                automaticCropQuad &&
+                !item.manualEdited &&
+                item.cropMode === "auto"
+            ) {
+                createAutomaticCropBlob(detectionCanvas, automaticCropQuad, worker)
+                    .then((blob) => {
+                        if (item.manualEdited || item.cropMode !== "auto") return;
+                        item.suggestedCropBlob = blob;
+                        item.cropConfirmed = false;
+                        item.stateText = "Crop suggestion ready";
+                    })
+                    .catch((error) => {
+                        console.error(error);
+                        if (worker === automaticDetectionWorker) {
+                            worker.terminate();
+                            automaticDetectionWorker = null;
+                        }
+                        if (activeItem === item && editorOpen) {
+                            showStatus(
+                                "Unable to create the automatic crop preview.",
+                                "warning"
+                            );
+                        }
+                    })
+                    .finally(completeDetection);
+                return;
+            }
+
+            completeDetection();
         };
 
         const timeoutId = setTimeout(function () {
@@ -502,7 +621,8 @@
                     finishDetection(
                         event.data.quad || null,
                         event.data.candidates || [],
-                        !!event.data.error
+                        !!event.data.error,
+                        canvas
                     );
                 };
                 worker.onerror = function (event) {
@@ -559,11 +679,16 @@
     function createCropUploadForm(items) {
         const formData = new FormData();
         items.forEach((item) => {
+            const cropBlob = item.croppedBlob || item.suggestedCropBlob;
+            const image = cropBlob || item.file;
+            const filename = cropBlob
+                ? `${imageBaseName(item)}.jpg`
+                : item.file.name;
             formData.append("names", imageBaseName(item));
             formData.append(
                 "pictures",
-                item.croppedBlob,
-                `${imageBaseName(item)}.jpg`
+                image,
+                filename
             );
         });
         return formData;
@@ -622,6 +747,33 @@
         });
     }
 
+    async function createAutomaticCropBlob(canvas, quad, worker) {
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) {
+            throw new Error("Unable to read the detected card for automatic cropping.");
+        }
+        const imageData = context.getImageData(
+            0,
+            0,
+            canvas.width,
+            canvas.height
+        );
+        const croppedCanvas = await cropImageDataWithWorker(
+            worker,
+            imageData,
+            quad
+        );
+        return new Promise((resolve, reject) => {
+            croppedCanvas.toBlob((blob) => {
+                if (!blob) {
+                    reject(new Error("Unable to encode the automatic crop."));
+                    return;
+                }
+                resolve(blob);
+            }, "image/jpeg", 0.92);
+        });
+    }
+
     async function saveCroppedItems(items) {
         if (editorOpen) captureActiveItemState();
         const saveable = items.filter(
@@ -669,16 +821,19 @@
 
     async function downloadSelectedCrops() {
         if (editorOpen) captureActiveItemState();
-        const selected = imageItems.filter(
-            (item) => item.selected && item.croppedBlob
-        );
-        if (!selected.length) return;
-        if (selected.length === 1) {
-            downloadBlob(selected[0].croppedBlob, `${imageBaseName(selected[0])}.jpg`);
-            return;
-        }
+        const selected = imageItems.filter((item) => item.selected);
+        if (!selected.length || downloadingSelected) return;
 
+        downloadingSelected = true;
+        updateBatchActions();
         try {
+            const pendingDetections = selected
+                .map((item) => item.detectionPromise)
+                .filter(Boolean);
+            if (pendingDetections.length) {
+                setBatchStatus("Preparing selected images...", "info");
+                await Promise.all(pendingDetections);
+            }
             const response = await fetch("/api/crops/download", {
                 method: "POST",
                 body: createCropUploadForm(selected)
@@ -687,9 +842,18 @@
                 const result = await response.json();
                 throw new Error(result.detail || "Could not download the selected crops.");
             }
-            downloadBlob(await response.blob(), "cropped-cards.zip");
+            const archive = await response.blob();
+            selected.forEach(confirmCropSuggestion);
+            downloadBlob(archive, "cartas_recortadas.zip");
+            setBatchStatus(
+                "Downloaded selected images to cartas_recortadas.zip.",
+                "success"
+            );
         } catch (error) {
             setBatchStatus(error.message, "danger");
+        } finally {
+            downloadingSelected = false;
+            updateBatchActions();
         }
     }
 
@@ -944,6 +1108,8 @@
 
         item.cropMode = "none";
         item.croppedBlob = null;
+        item.suggestedCropBlob = null;
+        item.cropConfirmed = false;
         item.manualEdited = false;
         item.rotationDegrees = 0;
         item.detectedQuad = item.autoDetectedQuad
@@ -1240,6 +1406,8 @@
             croppedBlob = null;
             if (activeItem) {
                 activeItem.croppedBlob = null;
+                activeItem.suggestedCropBlob = null;
+                activeItem.cropConfirmed = false;
                 activeItem.stateText = "Crop changed; confirm again";
                 updateImageItem(activeItem);
             }
@@ -1396,6 +1564,7 @@
             croppedBlob = null;
             if (activeItem) {
                 activeItem.croppedBlob = null;
+                activeItem.cropConfirmed = false;
                 activeItem.stateText = "Crop changed; confirm again";
                 updateImageItem(activeItem);
             }
@@ -1514,6 +1683,8 @@
             activeItem.autoDetectedQuad = null;
             activeItem.autoDetectedCandidates = [];
             activeItem.croppedBlob = null;
+            activeItem.suggestedCropBlob = null;
+            activeItem.cropConfirmed = false;
             activeItem.stateText = "Scanning";
             activeItem.detectionStatus = "scanning";
             updateImageItem(activeItem);
@@ -1720,6 +1891,8 @@
                 renderCandidatePreviews(detectedCandidates);
                 croppedBlob = null;
                 item.croppedBlob = null;
+                item.suggestedCropBlob = null;
+                item.cropConfirmed = false;
                 detectedActions.classList.remove("hidden");
                 confirmButton.disabled = false;
                 if (manualAdjustmentActive) {
@@ -1857,6 +2030,8 @@
         croppedBlob = null;
         if (activeItem) {
             activeItem.croppedBlob = null;
+            activeItem.suggestedCropBlob = null;
+            activeItem.cropConfirmed = false;
             activeItem.stateText = "Crop changed; confirm again";
             updateImageItem(activeItem);
         }
@@ -2004,9 +2179,11 @@
                         }
                     }
                     activeItem.croppedBlob = blob;
+                    activeItem.suggestedCropBlob = null;
+                    activeItem.cropConfirmed = true;
                     activeItem.stateText = "Crop ready";
                     showStatus("Crop ready.", "success");
-                    captureActiveItemState();
+                    closeActiveEditor();
                 }, "image/jpeg", 0.92);
             };
             worker.onerror = function (event) {
@@ -2112,6 +2289,14 @@
     confirmButton.addEventListener("click", confirmCrop);
     adjustCornersButton.addEventListener("click", toggleCornerAdjustment);
     scanAgainButton.addEventListener("click", detectCard);
+    toggleSelectionButton.addEventListener("click", function () {
+        const selectAll = imageItems.some((item) => !item.selected);
+        imageItems.forEach((item) => {
+            item.selected = selectAll;
+            item.elements.checkbox.checked = selectAll;
+        });
+        updateBatchActions();
+    });
     downloadSelectedButton.addEventListener("click", downloadSelectedCrops);
     saveSelectedButton.addEventListener("click", function () {
         saveCroppedItems(

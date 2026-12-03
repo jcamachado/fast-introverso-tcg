@@ -133,6 +133,125 @@
         </div>
 
         <div class="mb-3">
+            <label class="form-label" for="pokedex-id">Pokédex ID</label>
+            <input
+                id="pokedex-id"
+                type="number"
+                name="pokedex_id"
+                class="form-control"
+                step="1"
+            >
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="evolution-line-id">Evolution line ID</label>
+            <input
+                id="evolution-line-id"
+                type="number"
+                name="evolution_line_id"
+                class="form-control"
+                step="1"
+            >
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="evolution-line-position">Evolution line position</label>
+            <input
+                id="evolution-line-position"
+                type="text"
+                name="evolution_line_position"
+                class="form-control"
+                maxlength="30"
+            >
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="condition">Condition</label>
+            <input
+                id="condition"
+                type="text"
+                name="condition"
+                class="form-control"
+                maxlength="30"
+            >
+        </div>
+
+        <section class="mb-4 p-3 border rounded" aria-labelledby="card-metadata-heading">
+            <h2 id="card-metadata-heading" class="h5">Card metadata</h2>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label" for="artist">Artist</label>
+                    <input id="artist" type="text" name="artist" class="form-control" maxlength="100">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="set-code">Set code</label>
+                    <input id="set-code" type="text" name="set_code" class="form-control" maxlength="30">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="release-year">Release year</label>
+                    <input id="release-year" type="number" name="release_year" class="form-control" step="1">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="stamp">Stamp</label>
+                    <input id="stamp" type="text" name="stamp" class="form-control" maxlength="50">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="holo-type">Holo type</label>
+                    <input id="holo-type" type="text" name="holo_type" class="form-control" maxlength="50">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="card-owner-id">Card owner ID</label>
+                    <input id="card-owner-id" type="number" name="card_owner_id" class="form-control" min="1" step="1">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="energy-types">Energy type IDs</label>
+                    <input id="energy-types" type="text" name="energy_types" class="form-control" placeholder="e.g. 1, 2, 3">
+                    <div class="form-text">Enter unique IDs separated by commas.</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="average-color">Average color</label>
+                    <input id="average-color" type="text" name="average_color" class="form-control" maxlength="7" placeholder="#RRGGBB">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="extra-text-name">Extra text name</label>
+                    <input id="extra-text-name" type="text" name="extra_text_name" class="form-control" maxlength="100">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label" for="rarity">Rarity</label>
+                    <input id="rarity" type="number" name="rarity" class="form-control" step="1">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="hp">HP</label>
+                    <input id="hp" type="number" name="hp" class="form-control" step="1">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="level">Level</label>
+                    <input id="level" type="number" name="level" class="form-control" step="1">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="origin-region">Origin region</label>
+                    <input id="origin-region" type="number" name="origin_region" class="form-control" step="1">
+                </div>
+            </div>
+            <div class="row g-2 mt-2">
+                {% for field, label in [
+                    ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
+                    ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
+                    ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
+                    ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
+                    ('is_dark', 'Dark'), ('is_light', 'Light')
+                ] %}
+                <div class="col-6 col-md-4 col-lg-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
+                        <label class="form-check-label" for="{{ field }}">{{ label }}</label>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <div class="mb-3">
             <label class="form-label">Quantity</label>
             <input
                 type="number"

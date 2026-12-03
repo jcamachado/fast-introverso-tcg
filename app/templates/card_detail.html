@@ -25,6 +25,50 @@
                 <dd class="col-sm-8">{{ card.name }}</dd>
                 <dt class="col-sm-4">Card language</dt>
                 <dd class="col-sm-8">{{ card.language or 'N/A' }}</dd>
+                <dt class="col-sm-4">Pokédex ID</dt>
+                <dd class="col-sm-8">{{ card.pokedex_id if card.pokedex_id is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Evolution line ID</dt>
+                <dd class="col-sm-8">{{ card.evolution_line_id if card.evolution_line_id is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Evolution line position</dt>
+                <dd class="col-sm-8">{{ card.evolution_line_position or 'N/A' }}</dd>
+                <dt class="col-sm-4">Condition</dt>
+                <dd class="col-sm-8">{{ card.condition or 'N/A' }}</dd>
+                <dt class="col-sm-4">Artist</dt>
+                <dd class="col-sm-8">{{ card.artist or 'N/A' }}</dd>
+                <dt class="col-sm-4">Set code</dt>
+                <dd class="col-sm-8">{{ card.set_code or 'N/A' }}</dd>
+                <dt class="col-sm-4">Release year</dt>
+                <dd class="col-sm-8">{{ card.release_year if card.release_year is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Stamp</dt>
+                <dd class="col-sm-8">{{ card.stamp or 'N/A' }}</dd>
+                <dt class="col-sm-4">Holo type</dt>
+                <dd class="col-sm-8">{{ card.holo_type or 'N/A' }}</dd>
+                <dt class="col-sm-4">Card owner ID</dt>
+                <dd class="col-sm-8">{{ card.card_owner_id if card.card_owner_id is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Energy type IDs</dt>
+                <dd class="col-sm-8">{{ card.energy_types|join(', ') if card.energy_types else 'N/A' }}</dd>
+                <dt class="col-sm-4">Average color</dt>
+                <dd class="col-sm-8">{{ card.average_color or 'N/A' }}</dd>
+                <dt class="col-sm-4">Extra text name</dt>
+                <dd class="col-sm-8">{{ card.extra_text_name or 'N/A' }}</dd>
+                <dt class="col-sm-4">Rarity</dt>
+                <dd class="col-sm-8">{{ card.rarity if card.rarity is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">HP</dt>
+                <dd class="col-sm-8">{{ card.hp if card.hp is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Level</dt>
+                <dd class="col-sm-8">{{ card.level if card.level is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Origin region</dt>
+                <dd class="col-sm-8">{{ card.origin_region if card.origin_region is not none else 'N/A' }}</dd>
+                {% for field, label in [
+                    ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
+                    ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
+                    ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
+                    ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
+                    ('is_dark', 'Dark'), ('is_light', 'Light')
+                ] %}
+                <dt class="col-sm-4">{{ label }}</dt>
+                <dd class="col-sm-8">{{ 'Yes' if card|attr(field) else 'No' }}</dd>
+                {% endfor %}
                 <dt class="col-sm-4">Variant</dt>
                 <dd class="col-sm-8">{{ card.variant or 'N/A' }}</dd>
                 <dt class="col-sm-4">Collection</dt>

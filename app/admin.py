@@ -96,7 +96,14 @@ class CardAdmin(ModelAdmin):
     
     fields = [
         "name", "variant", "collection_name", "number", "collection_number",
-        "display_name", "language", "quantity", "value", "owner", "picture_path", "extra_data",
+        "display_name", "language", "pokedex_id", "evolution_line_id",
+        "evolution_line_position", "condition", "artist", "is_ex", "is_big_ex",
+        "is_mega", "is_v", "is_vmax", "is_vstar", "is_delta_species",
+        "is_team_rocket", "is_shiny", "is_radiant", "set_code", "is_dark",
+        "is_light", "release_year", "stamp", "holo_type", "card_owner_id",
+        "energy_types", "average_color", "extra_text_name", "rarity", "hp",
+        "level", "origin_region", "quantity", "value", "owner",
+        "picture_path", "extra_data",
         "created_at", "updated_at"
     ]
     readonly_fields = ["id", "created_at", "updated_at"]
