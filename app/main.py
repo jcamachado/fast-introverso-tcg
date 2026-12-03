@@ -1570,6 +1570,41 @@ async def edit_card(
     
     card.updated_at = datetime.utcnow()
     await db.commit()
+
+    accept_header = getattr(request, "headers", {}).get("accept", "").lower()
+    if "application/json" in accept_header:
+        return {
+            "id": card.id,
+            "name": card.name,
+            "display_name": card.display_name,
+            "language": card.language,
+            "variant": card.variant,
+            "collection_name": card.collection_name,
+            "number": card.number,
+            "collection_number": card.collection_number,
+            "quantity": card.quantity,
+            "value": card.value,
+            "condition": card.condition,
+            "average_color": card.average_color,
+            "picture_path": card.picture_path,
+            "has_image": bool(
+                card.picture_path
+                and os.path.exists(f"static/{card.picture_path}")
+            ),
+            "group": (
+                {
+                    "id": group.id,
+                    "name": group.name,
+                    "color": group.color,
+                    "text_color": CARD_GROUP_TEXT_COLORS.get(
+                        group.color,
+                        "#FFFFFF",
+                    ),
+                }
+                if group
+                else None
+            ),
+        }
     
     return RedirectResponse(url=f"/cards/{card_id}", status_code=303)
 

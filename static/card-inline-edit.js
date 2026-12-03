@@ -130,4 +130,19 @@ document.querySelectorAll(".card-item").forEach((card) => {
     window.addEventListener("app-language-change", () => {
         if (!valueDirty) valueInput.value = formatCardValue(savedValue);
     });
+
+    window.addEventListener("card-edit-saved", (event) => {
+        const updatedCard = event.detail;
+        if (String(updatedCard.id) !== cardId) return;
+
+        quantity.textContent = String(updatedCard.quantity);
+        updateQuantityButtons();
+        savedValue = Number(updatedCard.value);
+        valueDirty = false;
+        valueInput.dataset.savedValue = String(savedValue);
+        valueInput.value = formatCardValue(savedValue);
+        valueSave.hidden = true;
+        quantityStatus.textContent = "";
+        valueStatus.textContent = "";
+    });
 });

@@ -23,9 +23,14 @@ const confirmAddToGroupButton = document.getElementById("confirmAddToGroupButton
 const addToGroupError = document.getElementById("addToGroupError");
 const cardGrid = document.getElementById("cardGrid");
 const cardsEmptyState = document.getElementById("cardsEmptyState");
+const cardEditorModal = document.getElementById("cardEditorModal");
+const cardEditorModalTitle = document.getElementById("cardEditorModalTitle");
+const cardEditorModalStatus = document.getElementById("cardEditorModalStatus");
+const cardEditorModalContent = document.getElementById("cardEditorModalContent");
 let gridDownloadRunning = false;
 let gridDownloadDots = 0;
 let gridDownloadTimer = null;
+let cardEditorRequestId = 0;
 
 const feedbackParams = [
     "group_created",
@@ -950,6 +955,269 @@ async function deleteCardFromList(event) {
         if (deleteButton.isConnected) deleteButton.disabled = false;
     }
 }
+
+function setCardEditorStatus(message = "", type = "info") {
+    cardEditorModalStatus.textContent = message;
+    cardEditorModalStatus.className = message
+        ? `alert alert-${type}`
+        : "alert d-none";
+}
+
+function findCardItem(cardId) {
+    return Array.from(cardGrid.querySelectorAll(".card-item")).find(
+        (card) => card.dataset.id === String(cardId)
+    );
+}
+
+function compareCardText(left, right) {
+    const locale = document.documentElement.lang === "pt-BR" ? "pt-BR" : "en";
+    return left.localeCompare(right, locale, { sensitivity: "base" });
+}
+
+function reorderCardItems() {
+    const sortBy = cardGrid.dataset.sortBy;
+    const descending = cardGrid.dataset.sortOrder === "desc";
+    const cards = Array.from(cardGrid.querySelectorAll(".card-item"));
+    const compareNullableText = (left, right, direction = 1) => {
+        if (!left && !right) return 0;
+        if (!left) return 1;
+        if (!right) return -1;
+        return compareCardText(left, right) * direction;
+    };
+
+    cards.sort((left, right) => {
+        let comparison = 0;
+        if (sortBy === "quantity" || sortBy === "price") {
+            const key = sortBy === "price" ? "cardValue" : "cardQuantity";
+            comparison = Number(left.dataset[key]) - Number(right.dataset[key]);
+        } else if (sortBy === "color") {
+            comparison = compareNullableText(
+                left.dataset.cardAverageColor,
+                right.dataset.cardAverageColor,
+                descending ? -1 : 1,
+            );
+            if (comparison) return comparison;
+        } else if (sortBy === "collection") {
+            comparison = compareNullableText(
+                left.dataset.cardCollection,
+                right.dataset.cardCollection,
+                descending ? -1 : 1,
+            );
+            if (comparison) return comparison;
+            comparison = compareNullableText(
+                left.dataset.cardCollectionNumber,
+                right.dataset.cardCollectionNumber,
+                descending ? -1 : 1,
+            );
+            if (comparison) return comparison;
+        } else {
+            comparison = compareCardText(left.dataset.cardName, right.dataset.cardName);
+        }
+
+        if (comparison && descending && sortBy !== "color" && sortBy !== "collection") {
+            comparison *= -1;
+        }
+        return comparison || compareCardText(
+            left.dataset.cardOriginalName,
+            right.dataset.cardOriginalName,
+        );
+    });
+    cards.forEach((card) => cardGrid.appendChild(card));
+}
+
+function updateCardListItem(cardElement, updatedCard) {
+    const displayName = updatedCard.display_name || updatedCard.name;
+    cardElement.dataset.cardName = displayName;
+    cardElement.dataset.cardOriginalName = updatedCard.name;
+    cardElement.dataset.cardLanguage = updatedCard.language || "";
+    cardElement.dataset.cardVariant = updatedCard.variant || "";
+    cardElement.dataset.cardCollection = updatedCard.collection_name || "";
+    cardElement.dataset.cardNumber = updatedCard.number || "";
+    cardElement.dataset.cardCollectionNumber = updatedCard.collection_number || "";
+    cardElement.dataset.cardQuantity = String(updatedCard.quantity);
+    cardElement.dataset.cardValue = String(updatedCard.value);
+    cardElement.dataset.cardCondition = updatedCard.condition || "";
+    cardElement.dataset.cardAverageColor = updatedCard.average_color || "";
+    cardElement.dataset.cardGroupId = updatedCard.group ? String(updatedCard.group.id) : "";
+
+    const title = cardElement.querySelector("[data-card-title]");
+    title.textContent = displayName;
+    title.setAttribute("href", `/cards/${updatedCard.id}`);
+    const checkbox = cardElement.querySelector(".select-checkbox");
+    checkbox.setAttribute("aria-label", `Select ${displayName}`);
+    const editLink = cardElement.querySelector(".card-icon-action[href*='/cards/edit/']");
+    if (editLink) {
+        editLink.title = `Edit ${displayName}`;
+        editLink.setAttribute("aria-label", `Edit ${displayName}`);
+    }
+    const deleteButton = cardElement.querySelector('form button[type="submit"]');
+    if (deleteButton) {
+        deleteButton.title = `Delete ${displayName}`;
+        deleteButton.setAttribute("aria-label", `Delete ${displayName}`);
+    }
+
+    for (const [field, value] of Object.entries({
+        variant: updatedCard.variant,
+        collection: updatedCard.collection_name,
+        number: updatedCard.number,
+        language: updatedCard.language,
+    })) {
+        const element = cardElement.querySelector(`[data-card-field="${field}"]`);
+        element.textContent = value || "N/A";
+    }
+
+    cardElement.querySelector("[data-card-quantity]").textContent =
+        String(updatedCard.quantity);
+
+    if (updatedCard.has_image && updatedCard.picture_path) {
+        let image = cardElement.querySelector("[data-card-image]");
+        if (!image) {
+            image = document.createElement("img");
+            image.dataset.cardImage = "";
+            image.alt = displayName;
+            cardElement.querySelector("[data-card-placeholder]")?.remove();
+            cardElement.querySelector("h3").before(image);
+        }
+        image.src = `/static/${updatedCard.picture_path}?v=${Date.now()}`;
+        image.alt = displayName;
+        cardElement.dataset.gridImage = `/static/${updatedCard.picture_path}`;
+    }
+
+    const existingGroupBadge = cardElement.querySelector(".card-group-badge");
+    if (updatedCard.group) {
+        updateCardGroupBadge(cardElement, {
+            group_name: updatedCard.group.name,
+            group_color: updatedCard.group.color,
+            group_text_color: updatedCard.group.text_color,
+        });
+    } else {
+        existingGroupBadge?.remove();
+    }
+
+    const currentGroupId = cardGrid.dataset.currentGroupId;
+    const hasLeftFilter = cardGrid.dataset.showUngrouped === "true"
+        ? Boolean(updatedCard.group)
+        : Boolean(currentGroupId && String(updatedCard.group?.id) !== currentGroupId);
+    if (hasLeftFilter) {
+        cardElement.remove();
+        cardCheckboxes = cardCheckboxes.filter((item) => item.isConnected);
+    } else {
+        reorderCardItems();
+    }
+    cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
+    updateSelectionActions();
+    window.dispatchEvent(new CustomEvent("card-edit-saved", { detail: updatedCard }));
+}
+
+async function loadCardEditor(cardId) {
+    const requestId = ++cardEditorRequestId;
+    cardEditorModalTitle.textContent = "Edit card";
+    cardEditorModalContent.replaceChildren();
+    setCardEditorStatus("Loading card editor...", "info");
+    window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).show();
+
+    try {
+        const response = await fetch(`/cards/edit/${encodeURIComponent(cardId)}`, {
+            headers: { Accept: "text/html" }
+        });
+        if (
+            !response.ok ||
+            new URL(response.url).pathname !== `/cards/edit/${cardId}`
+        ) {
+            throw new Error("Could not load the card editor.");
+        }
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const sourceForm = page.querySelector("form");
+        if (!sourceForm) throw new Error("Could not load the card editor.");
+        if (requestId !== cardEditorRequestId) return;
+
+        const form = document.importNode(sourceForm, true);
+        form.action = `/cards/edit/${encodeURIComponent(cardId)}`;
+        form.addEventListener("submit", (event) => saveCardFromEditor(event, cardId, form));
+        form.querySelector('a[href="/cards"]')?.addEventListener("click", (event) => {
+            event.preventDefault();
+            window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).hide();
+        });
+        cardEditorModalContent.replaceChildren(form);
+        setCardEditorStatus();
+    } catch (error) {
+        if (requestId === cardEditorRequestId) {
+            setCardEditorStatus(error.message, "danger");
+        }
+    }
+}
+
+async function showUpdatedCardDetails(cardId, updatedCard) {
+    const response = await fetch(`/cards/${encodeURIComponent(cardId)}`, {
+        headers: { Accept: "text/html" }
+    });
+    if (!response.ok) throw new Error("Saved changes, but could not load card details.");
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const details = page.querySelector("section.surface");
+    if (!details) throw new Error("Saved changes, but could not load card details.");
+
+    cardEditorModalTitle.textContent = updatedCard.display_name || updatedCard.name;
+    cardEditorModalContent.replaceChildren(document.importNode(details, true));
+    setCardEditorStatus();
+}
+
+async function saveCardFromEditor(event, cardId, form) {
+    event.preventDefault();
+    const submitButton = form.querySelector('[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    setCardEditorStatus("Saving card...", "info");
+
+    try {
+        const response = await fetch(form.action, {
+            method: "POST",
+            body: new FormData(form),
+            headers: { Accept: "application/json" }
+        });
+        let updatedCard;
+        try {
+            updatedCard = await response.json();
+        } catch {
+            throw new Error("The server returned an invalid response.");
+        }
+        if (!response.ok) {
+            const detail = Array.isArray(updatedCard.detail)
+                ? updatedCard.detail[0]?.msg
+                : updatedCard.detail;
+            throw new Error(detail || "Could not save this card.");
+        }
+        if (String(updatedCard.id) !== String(cardId)) {
+            throw new Error("The save response did not match the selected card.");
+        }
+
+        const cardElement = findCardItem(cardId);
+        if (cardElement) updateCardListItem(cardElement, updatedCard);
+        await showUpdatedCardDetails(cardId, updatedCard);
+    } catch (error) {
+        setCardEditorStatus(error.message, "danger");
+    } finally {
+        if (submitButton?.isConnected) submitButton.disabled = false;
+    }
+}
+
+cardGrid.addEventListener("click", (event) => {
+    const cardElement = event.target.closest(".card-item");
+    if (!cardElement || !cardGrid.contains(cardElement)) return;
+    if (event.target.closest("button, input, select, textarea, form, label")) return;
+    const clickedLink = event.target.closest("a");
+    if (clickedLink && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+        return;
+    }
+
+    event.preventDefault();
+    loadCardEditor(cardElement.dataset.id);
+});
+
+cardEditorModalContent.addEventListener("click", (event) => {
+    const editLink = event.target.closest('a[href^="/cards/edit/"]');
+    if (!editLink) return;
+    event.preventDefault();
+    loadCardEditor(editLink.href.split("/").pop());
+});
 
 cardCheckboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", updateSelectionActions);

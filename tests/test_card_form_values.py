@@ -97,7 +97,27 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.headers["location"], "/cards/12")
         self.assertIsNone(card.pokedex_id)
         self.assertIsNone(card.card_owner_id)
-        db.commit.assert_awaited_once()
+
+        with patch.object(
+            main, "get_owned_card_group", new=AsyncMock(return_value=None)
+        ):
+            json_response = await main.edit_card(
+                request=SimpleNamespace(headers={"accept": "application/json"}),
+                card_id=12,
+                name="Updated card",
+                quantity=1,
+                value=0.0,
+                picture=None,
+                db=db,
+                current_user=current_user,
+                **form_values,
+            )
+
+        self.assertEqual(json_response["id"], 12)
+        self.assertEqual(json_response["name"], "Updated card")
+        self.assertEqual(json_response["quantity"], 1)
+        self.assertIsNone(json_response["group"])
+        self.assertEqual(db.commit.await_count, 2)
 
 
 if __name__ == "__main__":
