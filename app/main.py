@@ -42,9 +42,9 @@ from app.card_updates import (
 )
 from app.card_metadata import (
     CARD_CONDITIONS,
-    average_image_color,
+    calculate_color_value,
+    order_cards_by_color_proximity,
     parse_card_condition,
-    parse_average_color,
     parse_energy_types,
 )
 from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
@@ -204,7 +204,7 @@ async def startup():
                 "holo_type": "VARCHAR(50)",
                 "card_owner_id": "INTEGER",
                 "energy_types": "JSON",
-                "average_color": "VARCHAR(7)",
+                "color_value": "JSON",
                 "extra_text_name": "VARCHAR(100)",
                 "rarity": "INTEGER",
                 "hp": "INTEGER",
@@ -504,10 +504,9 @@ async def list_cards(
         "name": func.coalesce(func.nullif(Card.display_name, ""), Card.name),
         "quantity": Card.quantity,
         "price": Card.value,
-        "color": Card.average_color,
         "collection": Card.collection_name,
     }
-    if sort_by not in sort_columns:
+    if sort_by not in {*sort_columns, "color"}:
         raise HTTPException(status_code=422, detail="Invalid card sort field.")
     if sort_order not in {"asc", "desc"}:
         raise HTTPException(status_code=422, detail="Invalid card sort order.")
@@ -527,26 +526,35 @@ async def list_cards(
     elif show_ungrouped:
         card_query = card_query.where(Card.group_id.is_(None))
 
-    sort_column = sort_columns[sort_by]
-    sort_expression = (
-        sort_column.desc() if sort_order == "desc" else sort_column.asc()
-    )
-    order_expressions = []
-    if sort_by in {"quantity", "price", "color", "collection"}:
-        order_expressions.append(sort_column.is_(None).asc())
-    order_expressions.append(sort_expression)
-    if sort_by == "collection":
-        collection_number = (
-            Card.collection_number.desc()
-            if sort_order == "desc"
-            else Card.collection_number.asc()
+    if sort_by == "color":
+        result = await db.execute(card_query.order_by(Card.id.asc()))
+    else:
+        sort_column = sort_columns[sort_by]
+        sort_expression = (
+            sort_column.desc() if sort_order == "desc" else sort_column.asc()
         )
-        order_expressions.extend(
-            [Card.collection_number.is_(None).asc(), collection_number]
-        )
-    order_expressions.append(Card.name.asc())
-    result = await db.execute(card_query.order_by(*order_expressions))
+        order_expressions = []
+        if sort_by in {"quantity", "price", "collection"}:
+            order_expressions.append(sort_column.is_(None).asc())
+        order_expressions.append(sort_expression)
+        if sort_by == "collection":
+            collection_number = (
+                Card.collection_number.desc()
+                if sort_order == "desc"
+                else Card.collection_number.asc()
+            )
+            order_expressions.extend(
+                [Card.collection_number.is_(None).asc(), collection_number]
+            )
+        order_expressions.append(Card.name.asc())
+        result = await db.execute(card_query.order_by(*order_expressions))
     cards = result.scalars().all()
+    if sort_by == "color":
+        cards = await run_in_threadpool(
+            order_cards_by_color_proximity,
+            cards,
+            sort_order == "desc",
+        )
     
     # Add image placeholder logic
     for card in cards:
@@ -948,7 +956,7 @@ async def add_cards_from_images(
             content = await picture.read()
             try:
                 extension = card_image_extension(picture.content_type, content)
-                average_color = await run_in_threadpool(average_image_color, content)
+                color_value = await run_in_threadpool(calculate_color_value, content)
             except ValueError:
                 ignored_count += 1
                 continue
@@ -962,7 +970,7 @@ async def add_cards_from_images(
             db.add(Card(
                 name=name,
                 picture_path=f"uploads/{filename}",
-                average_color=average_color,
+                color_value=color_value,
                 owner_id=current_user.id,
                 group_id=group.id if group else None,
             ))
@@ -1114,8 +1122,8 @@ async def save_cropped_cards(
     try:
         for name, content, extension in uploads:
             try:
-                average_color = await run_in_threadpool(
-                    average_image_color, content
+                color_value = await run_in_threadpool(
+                    calculate_color_value, content
                 )
             except ValueError as error:
                 raise HTTPException(
@@ -1131,7 +1139,7 @@ async def save_cropped_cards(
             cards.append(Card(
                 name=name,
                 picture_path=f"uploads/{filename}",
-                average_color=average_color,
+                color_value=color_value,
                 owner_id=current_user.id
             ))
 
@@ -1176,7 +1184,7 @@ async def update_card_image(
             detail="Cropped images must be JPEG files.",
         )
     try:
-        average_color = await run_in_threadpool(average_image_color, content)
+        color_value = await run_in_threadpool(calculate_color_value, content)
     except ValueError as error:
         raise HTTPException(
             status_code=415,
@@ -1192,7 +1200,7 @@ async def update_card_image(
         with open(file_path, "wb") as image_file:
             image_file.write(content)
         card.picture_path = f"uploads/{filename}"
-        card.average_color = average_color
+        card.color_value = color_value
         card.updated_at = datetime.utcnow()
         await db.commit()
     except Exception:
@@ -1213,7 +1221,7 @@ async def update_card_image(
     return {
         "card_id": card.id,
         "picture_path": card.picture_path,
-        "average_color": card.average_color,
+        "color_value": card.color_value,
     }
 
 @app.post("/api/crops/download")
@@ -1275,7 +1283,6 @@ async def create_card(
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
-    average_color: Optional[str] = Form(None, max_length=7),
     extra_text_name: Optional[str] = Form(None, max_length=100),
     rarity: Optional[str] = Form(None),
     hp: Optional[str] = Form(None),
@@ -1312,11 +1319,6 @@ async def create_card(
     try:
         energy_type_ids = parse_energy_types(energy_types)
         normalized_condition = parse_card_condition(condition)
-        normalized_average_color = (
-            None
-            if picture and picture.filename
-            else parse_average_color(average_color)
-        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1330,9 +1332,7 @@ async def create_card(
         file_path = f"static/uploads/{filename}"
         content = await picture.read()
         try:
-            normalized_average_color = await run_in_threadpool(
-                average_image_color, content
-            )
+            color_value = await run_in_threadpool(calculate_color_value, content)
         except ValueError as error:
             raise HTTPException(
                 status_code=415,
@@ -1377,7 +1377,7 @@ async def create_card(
         holo_type=(holo_type or "").strip() or None,
         card_owner_id=card_owner_id,
         energy_types=energy_type_ids,
-        average_color=normalized_average_color,
+        color_value=color_value if picture_path else None,
         extra_text_name=(extra_text_name or "").strip() or None,
         rarity=rarity,
         hp=hp,
@@ -1459,7 +1459,6 @@ async def edit_card(
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
-    average_color: Optional[str] = Form(None, max_length=7),
     extra_text_name: Optional[str] = Form(None, max_length=100),
     rarity: Optional[str] = Form(None),
     hp: Optional[str] = Form(None),
@@ -1504,11 +1503,6 @@ async def edit_card(
     try:
         energy_type_ids = parse_energy_types(energy_types)
         normalized_condition = parse_card_condition(condition)
-        normalized_average_color = (
-            None
-            if picture and picture.filename
-            else parse_average_color(average_color)
-        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1541,7 +1535,6 @@ async def edit_card(
     card.holo_type = (holo_type or "").strip() or None
     card.card_owner_id = card_owner_id
     card.energy_types = energy_type_ids
-    card.average_color = normalized_average_color
     card.extra_text_name = (extra_text_name or "").strip() or None
     card.rarity = rarity
     card.hp = hp
@@ -1565,8 +1558,9 @@ async def edit_card(
     if picture and picture.filename:
         content = await picture.read()
         try:
-            uploaded_average_color = await run_in_threadpool(
-                average_image_color, content
+            uploaded_color_value = await run_in_threadpool(
+                calculate_color_value,
+                content,
             )
         except ValueError as error:
             raise HTTPException(
@@ -1583,7 +1577,7 @@ async def edit_card(
         with open(file_path, "wb") as f:
             f.write(content)
         card.picture_path = f"uploads/{filename}"
-        card.average_color = uploaded_average_color
+        card.color_value = uploaded_color_value
     
     card.updated_at = datetime.utcnow()
     await db.commit()
@@ -1602,7 +1596,7 @@ async def edit_card(
             "quantity": card.quantity,
             "value": card.value,
             "condition": card.condition,
-            "average_color": card.average_color,
+            "color_value": card.color_value,
             "picture_path": card.picture_path,
             "has_image": bool(
                 card.picture_path

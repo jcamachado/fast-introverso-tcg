@@ -58,7 +58,7 @@ class CardListFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context["sort_by"], "price")
         self.assertEqual(context["sort_order"], "desc")
 
-    async def test_color_sort_places_cards_without_an_average_color_last(self):
+    async def test_color_sort_loads_cards_before_computing_proximity(self):
         db = SimpleNamespace(
             execute=AsyncMock(
                 return_value=SimpleNamespace(
@@ -79,8 +79,7 @@ class CardListFilterTests(unittest.IsolatedAsyncioTestCase):
             )
 
         query = str(db.execute.await_args.args[0])
-        self.assertIn("cards.average_color IS NULL ASC", query)
-        self.assertIn("cards.average_color ASC", query)
+        self.assertIn("cards.id ASC", query)
 
     async def test_ungrouped_filter_returns_only_cards_without_a_group(self):
         db = SimpleNamespace(

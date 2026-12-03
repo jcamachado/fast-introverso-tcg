@@ -101,7 +101,7 @@ class CardAdmin(ModelAdmin):
         "is_mega", "is_v", "is_vmax", "is_vstar", "is_delta_species",
         "is_team_rocket", "is_shiny", "is_radiant", "set_code", "is_dark",
         "is_light", "release_year", "stamp", "holo_type", "card_owner_id",
-        "energy_types", "average_color", "extra_text_name", "rarity", "hp",
+        "energy_types", "color_value", "extra_text_name", "rarity", "hp",
         "level", "origin_region", "quantity", "value", "owner",
         "picture_path", "extra_data",
         "created_at", "updated_at"

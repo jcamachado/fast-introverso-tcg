@@ -578,7 +578,7 @@
                             <option value="name" {% if sort_by == "name" %}selected{% endif %}>Name</option>
                             <option value="quantity" {% if sort_by == "quantity" %}selected{% endif %}>Quantity</option>
                             <option value="price" {% if sort_by == "price" %}selected{% endif %}>Price</option>
-                            <option value="color" {% if sort_by == "color" %}selected{% endif %}>Card color</option>
+                            <option value="color" {% if sort_by == "color" %}selected{% endif %}>Visual similarity</option>
                             <option value="collection" {% if sort_by == "collection" %}selected{% endif %}>Collection</option>
                         </select>
                     </div>
@@ -750,7 +750,6 @@
             data-card-quantity="{{ card.quantity }}"
             data-card-value="{{ card.value }}"
             data-card-condition="{{ card.condition or '' }}"
-            data-card-average-color="{{ card.average_color or '' }}"
             data-card-group-id="{{ card.group_id if card.group_id is not none else '' }}"
             data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
         >

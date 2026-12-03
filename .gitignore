@@ -222,3 +222,6 @@ __marimo__/
 
 # Local-only visual processing notes
 /docs/visual-features.md
+
+# Any DB
+*.db

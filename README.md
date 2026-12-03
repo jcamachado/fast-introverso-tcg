@@ -8,7 +8,7 @@ card images, and generating shareable card grids.
 - Card catalog with images, display names, card language, set metadata, and
   condition presets.
 - Collection groups, an ungrouped-card filter, and sorting by name, quantity,
-  price, color, or collection.
+  price, visual similarity, or collection.
 - Inline quantity and price updates that save directly to the database.
 - Brazilian reais (R$) and a bilingual interface (Portuguese-Brazilian by
   default, with English available from the language selector).
@@ -18,7 +18,7 @@ card images, and generating shareable card grids.
   detailed card.
 - Downloadable grids with quantity marks and condition badges. Grids up to 25
   cards render in the browser; larger grids use the backend renderer.
-- Average image colors stored as hexadecimal values for card sorting.
+- 64-column image color profiles used to order cards by visual similarity.
 
 ## Quick start
 
@@ -47,21 +47,23 @@ Run the test suite:
 python -m unittest discover -s tests -v
 ```
 
-Preview the average-color backfill, then run it to fill missing values:
+Preview the color-profile backfill, then run it to fill missing values:
 
 ```bash
-python -m scripts.backfill_average_colors --dry-run
-python -m scripts.backfill_average_colors
+python -m scripts.backfill_color_values --dry-run
+python -m scripts.backfill_color_values
 ```
 
-The backfill only processes cards with an empty average color. It reads card
-images from `static/` and commits updates in batches.
+The backfill only processes cards without a color profile. It reads card images
+from `static/` and commits updates in batches.
+Start the app once before backfilling an existing database so startup can add
+the new `color_value` column.
 Use `--recalculate` to recompute every card that has an image, replacing
-existing values. This is useful after changing the color-averaging algorithm:
+existing profiles:
 
 ```bash
-python -m scripts.backfill_average_colors --dry-run --recalculate
-python -m scripts.backfill_average_colors --recalculate
+python -m scripts.backfill_color_values --dry-run --recalculate
+python -m scripts.backfill_color_values --recalculate
 ```
 
 ## Project layout
@@ -69,7 +71,7 @@ python -m scripts.backfill_average_colors --recalculate
 - `app/main.py` — FastAPI routes, database startup, and card workflows.
 - `app/models.py` — SQLAlchemy models.
 - `app/templates/` — server-rendered pages.
-- `app/card_metadata.py` — card metadata validation and image-color averaging.
+- `app/card_metadata.py` — card metadata validation and image color profiles.
 - `app/grid_renderer.py` — backend card-grid image renderer.
 - `static/` — browser scripts, translations, styles, and uploaded images.
 - `tests/` — unit and route-level tests.

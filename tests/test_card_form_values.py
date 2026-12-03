@@ -33,7 +33,7 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
             "evolution_line_position condition artist is_ex is_big_ex is_mega "
             "is_v is_vmax is_vstar is_delta_species is_team_rocket is_shiny "
             "is_radiant set_code is_dark is_light release_year stamp holo_type "
-            "card_owner_id energy_types average_color extra_text_name rarity hp "
+            "card_owner_id energy_types color_value extra_text_name rarity hp "
             "level origin_region group_id variant collection_name number "
             "collection_number quantity value extra_data picture_path updated_at"
         ).split()
@@ -62,7 +62,7 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
                 "display_name language evolution_line_position condition artist "
                 "is_ex is_big_ex is_mega is_v is_vmax is_vstar is_delta_species "
                 "is_team_rocket is_shiny is_radiant set_code is_dark is_light "
-                "stamp holo_type energy_types average_color extra_text_name "
+                "stamp holo_type energy_types extra_text_name "
                 "group_id variant collection_name number collection_number "
                 "extra_data"
             ).split()

@@ -44,12 +44,12 @@ class CardImageUpdateTests(unittest.TestCase):
             rollback=AsyncMock(),
         )
 
-    def test_replaces_owned_image_and_recalculates_average_color(self):
+    def test_replaces_owned_image_and_recalculates_color_value(self):
         card = SimpleNamespace(
             id=12,
             owner_id=7,
             picture_path="uploads/old.jpg",
-            average_color="#000000",
+            color_value=None,
             updated_at=None,
         )
         db = self.make_db(card)
@@ -59,7 +59,8 @@ class CardImageUpdateTests(unittest.TestCase):
             old_path = Path("static/uploads/old.jpg")
             old_path.parent.mkdir(parents=True)
             old_path.write_bytes(b"old image")
-            with patch("app.main.average_image_color", return_value="#123456"):
+            updated_value = [[18, 52, 86] for _ in range(64)]
+            with patch("app.main.calculate_color_value", return_value=updated_value):
                 result = asyncio.run(
                     update_card_image(12, jpeg_upload(), db, user)
                 )
@@ -68,7 +69,8 @@ class CardImageUpdateTests(unittest.TestCase):
             self.assertTrue(new_path.is_file())
             self.assertFalse(old_path.exists())
             self.assertEqual(card.picture_path, result["picture_path"])
-            self.assertEqual(card.average_color, "#123456")
+            self.assertEqual(card.color_value, updated_value)
+            self.assertEqual(result["color_value"], updated_value)
             self.assertEqual(result["card_id"], 12)
             db.commit.assert_awaited_once()
             db.rollback.assert_not_awaited()
@@ -111,14 +113,17 @@ class CardImageUpdateTests(unittest.TestCase):
             id=12,
             owner_id=7,
             picture_path=None,
-            average_color=None,
+            color_value=None,
             updated_at=None,
         )
         db = self.make_db(card)
         db.commit.side_effect = RuntimeError("database unavailable")
 
         with tempfile.TemporaryDirectory() as temp_dir, working_directory(temp_dir):
-            with patch("app.main.average_image_color", return_value="#123456"):
+            with patch(
+                "app.main.calculate_color_value",
+                return_value=[[18, 52, 86] for _ in range(64)],
+            ):
                 with self.assertRaisesRegex(RuntimeError, "database unavailable"):
                     asyncio.run(
                         update_card_image(12, jpeg_upload(), db, SimpleNamespace(id=7))

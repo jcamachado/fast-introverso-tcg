@@ -976,6 +976,7 @@ function compareCardText(left, right) {
 
 function reorderCardItems() {
     const sortBy = cardGrid.dataset.sortBy;
+    if (sortBy === "color") return;
     const descending = cardGrid.dataset.sortOrder === "desc";
     const cards = Array.from(cardGrid.querySelectorAll(".card-item"));
     const compareNullableText = (left, right, direction = 1) => {
@@ -990,13 +991,6 @@ function reorderCardItems() {
         if (sortBy === "quantity" || sortBy === "price") {
             const key = sortBy === "price" ? "cardValue" : "cardQuantity";
             comparison = Number(left.dataset[key]) - Number(right.dataset[key]);
-        } else if (sortBy === "color") {
-            comparison = compareNullableText(
-                left.dataset.cardAverageColor,
-                right.dataset.cardAverageColor,
-                descending ? -1 : 1,
-            );
-            if (comparison) return comparison;
         } else if (sortBy === "collection") {
             comparison = compareNullableText(
                 left.dataset.cardCollection,
@@ -1014,7 +1008,7 @@ function reorderCardItems() {
             comparison = compareCardText(left.dataset.cardName, right.dataset.cardName);
         }
 
-        if (comparison && descending && sortBy !== "color" && sortBy !== "collection") {
+        if (comparison && descending && sortBy !== "collection") {
             comparison *= -1;
         }
         return comparison || compareCardText(
@@ -1037,7 +1031,6 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.dataset.cardQuantity = String(updatedCard.quantity);
     cardElement.dataset.cardValue = String(updatedCard.value);
     cardElement.dataset.cardCondition = updatedCard.condition || "";
-    cardElement.dataset.cardAverageColor = updatedCard.average_color || "";
     cardElement.dataset.cardGroupId = updatedCard.group ? String(updatedCard.group.id) : "";
 
     const title = cardElement.querySelector("[data-card-title]");

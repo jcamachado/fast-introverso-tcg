@@ -92,7 +92,7 @@ class Card(Base):
     holo_type = Column(String(50), nullable=True, default=None)
     card_owner_id = Column(Integer, nullable=True)
     energy_types = Column(JSON, nullable=True)
-    average_color = Column(String(7), nullable=True)
+    color_value = Column(JSON, nullable=True)
     extra_text_name = Column(String(100), nullable=True)
     rarity = Column(Integer, nullable=True)
     hp = Column(Integer, nullable=True)

@@ -57,8 +57,12 @@
                 <dd class="col-sm-8">{{ card.card_owner_id if card.card_owner_id is not none else 'N/A' }}</dd>
                 <dt class="col-sm-4">Energy type IDs</dt>
                 <dd class="col-sm-8">{{ card.energy_types|join(', ') if card.energy_types else 'N/A' }}</dd>
-                <dt class="col-sm-4">Average color</dt>
-                <dd class="col-sm-8">{{ card.average_color or 'N/A' }}</dd>
+                <dt class="col-sm-4">Color value</dt>
+                <dd class="col-sm-8">
+                    {% if card.color_value %}
+                    {{ card.color_value|length }} <span>column samples</span>
+                    {% else %}N/A{% endif %}
+                </dd>
                 <dt class="col-sm-4">Extra text name</dt>
                 <dd class="col-sm-8">{{ card.extra_text_name or 'N/A' }}</dd>
                 <dt class="col-sm-4">Rarity</dt>
