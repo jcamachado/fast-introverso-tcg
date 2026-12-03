@@ -483,6 +483,36 @@ function drawWoodFrame(context, x, y, width, height, borderWidth) {
     context.fillRect(x + width - borderWidth, y, borderWidth, height);
 }
 
+const gridConditionMarks = {
+    "Very Damaged, DD": { text: "DD", fill: "#8B0000", border: "#000000" },
+    "Damaged, D": { text: "D", fill: "#FF0000", border: "#000000" },
+    "Highly Played, HP": { text: "HP", fill: "#FFA500", border: "#000000" },
+    "Mildly Played, MP": { text: "MP", fill: "#FFFF00", border: "#404040" },
+    "Softly Played, SP": { text: "SP", fill: "#006400", border: "#FFFFFF" },
+    "Near Mint, NM": { text: "NM", fill: "#90EE90", border: "#FFFFFF" },
+    "Mint, M": { text: "M", fill: "#0000FF", border: "#FFD700" }
+};
+
+function drawGridConditionMark(context, condition, x, y, layout) {
+    const mark = gridConditionMarks[condition];
+    if (!mark) return;
+
+    const scale = layout.cellWidth / 320;
+    const centerX = x + layout.cellWidth / 2;
+    const centerY = y + layout.cellHeight * 0.8;
+    context.save();
+    context.font = `bold ${Math.max(12, Math.round(34 * scale))}px Arial, Helvetica, sans-serif`;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.lineJoin = "round";
+    context.lineWidth = Math.max(2, Math.round(3 * scale));
+    context.strokeStyle = mark.border;
+    context.strokeText(mark.text, centerX, centerY);
+    context.fillStyle = mark.fill;
+    context.fillText(mark.text, centerX, centerY);
+    context.restore();
+}
+
 function drawGridCard(context, card, index, layout) {
     const x =
         layout.sideBorderWidth + layout.cardGridOffsetX + layout.gap
@@ -591,6 +621,7 @@ function drawGridCard(context, card, index, layout) {
             context.restore();
         }
     }
+    drawGridConditionMark(context, card.condition, x, y, layout);
 }
 
 function createGridCanvas(cardCount, header, avatar) {
@@ -790,6 +821,7 @@ async function downloadSelectedGrid() {
         const cards = selected.map((element) => ({
             name: element.dataset.cardName,
             quantity: Number(element.dataset.cardQuantity),
+            condition: element.dataset.cardCondition,
             imageSource: element.dataset.gridImage,
             imageElement: element.querySelector("img")
         }));
@@ -832,7 +864,15 @@ async function downloadSelectedGrid() {
                 const image = await loadGridImage(card.imageSource, card.imageElement);
                 if (card.imageSource && !image) failedImageCount += 1;
                 try {
-                    drawCard({ name: card.name, image, quantity: card.quantity }, index);
+                    drawCard(
+                        {
+                            name: card.name,
+                            image,
+                            quantity: card.quantity,
+                            condition: card.condition
+                        },
+                        index
+                    );
                 } finally {
                     releaseGridImage(image);
                 }
@@ -867,9 +907,55 @@ async function downloadSelectedGrid() {
     }
 }
 
+async function deleteCardFromList(event) {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.action.includes("/cards/delete/")) {
+        return;
+    }
+    if (event.defaultPrevented) return;
+
+    event.preventDefault();
+    const cardElement = form.closest(".card-item");
+    const deleteButton = form.querySelector('button[type="submit"]');
+    if (!cardElement || !deleteButton) return;
+
+    deleteButton.disabled = true;
+    try {
+        const response = await fetch(form.action, {
+            method: "POST",
+            headers: { Accept: "application/json" }
+        });
+        let result;
+        try {
+            result = await response.json();
+        } catch {
+            throw new Error("The server returned an invalid response.");
+        }
+        if (!response.ok) {
+            throw new Error(result.detail || "Could not delete card.");
+        }
+        if (String(result.deleted_id) !== cardElement.dataset.id) {
+            throw new Error("The server returned an invalid response.");
+        }
+
+        cardElement.remove();
+        cardCheckboxes = cardCheckboxes.filter((checkbox) => checkbox.isConnected);
+        cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
+        updateSelectionActions();
+        setActionStatus("Card deleted.", "success");
+    } catch (error) {
+        console.error(error);
+        setActionStatus(error.message, "danger");
+    } finally {
+        if (deleteButton.isConnected) deleteButton.disabled = false;
+    }
+}
+
 cardCheckboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", updateSelectionActions);
 });
+
+cardGrid.addEventListener("submit", deleteCardFromList);
 
 selectAllCardsButton.addEventListener("click", () => {
     const allSelected = cardCheckboxes.length > 0

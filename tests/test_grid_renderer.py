@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -33,12 +34,22 @@ class GridRendererTests(unittest.TestCase):
             source = Image.new("RGB", (640, 896), "#2c5aa0")
             source.save(image_path)
             source.close()
+            conditions = (
+                "Very Damaged, DD",
+                "Damaged, D",
+                "Highly Played, HP",
+                "Mildly Played, MP",
+                "Softly Played, SP",
+                "Near Mint, NM",
+                "Mint, M",
+            )
             cards = [
                 GridCard(
                     name=f"Card {index}",
                     quantity=0 if index == 0 else 2,
                     image_path=image_path if index != 1 else Path(directory) / "missing.png",
                     has_image=True,
+                    condition=conditions[index] if index < len(conditions) else None,
                 )
                 for index in range(26)
             ]
@@ -52,6 +63,23 @@ class GridRendererTests(unittest.TestCase):
                 self.assertEqual((result.columns, result.rows), (6, 5))
                 self.assertGreater(result.image.width, 320 * result.columns)
                 self.assertEqual(result.failed_image_count, 1)
+                rendered_colors = {
+                    color
+                    for _, color in result.image.getcolors(
+                        result.image.width * result.image.height
+                    )
+                }
+                self.assertTrue(
+                    {
+                        (139, 0, 0),
+                        (255, 0, 0),
+                        (255, 165, 0),
+                        (255, 255, 0),
+                        (0, 100, 0),
+                        (144, 238, 144),
+                        (0, 0, 255),
+                    }.issubset(rendered_colors)
+                )
             finally:
                 result.image.close()
 
@@ -64,6 +92,7 @@ class GridRendererTests(unittest.TestCase):
                 quantity=1,
                 picture_path=None,
                 group_id=None,
+                condition="Very Damaged, DD" if card_id == 1 else None,
             )
             for card_id in range(1, 27)
         ]
@@ -97,6 +126,14 @@ class GridRendererTests(unittest.TestCase):
         self.assertEqual(response.headers["x-grid-columns"], "6")
         self.assertEqual(response.headers["x-grid-rows"], "5")
         self.assertTrue(body.startswith(b"\x89PNG\r\n\x1a\n"))
+        with Image.open(BytesIO(body)) as rendered_grid:
+            rendered_colors = {
+                color
+                for _, color in rendered_grid.getcolors(
+                    rendered_grid.width * rendered_grid.height
+                )
+            }
+        self.assertIn((139, 0, 0), rendered_colors)
 
     def test_endpoint_rejects_client_sized_grids(self):
         with self.assertRaises(ValidationError):

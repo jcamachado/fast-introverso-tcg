@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete, inspect
+from sqlalchemy import select, delete, inspect, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from io import BytesIO
@@ -40,7 +40,13 @@ from app.card_updates import (
     persist_card_quantity,
     persist_card_value,
 )
-from app.card_metadata import parse_average_color, parse_energy_types
+from app.card_metadata import (
+    CARD_CONDITIONS,
+    average_image_color,
+    parse_card_condition,
+    parse_average_color,
+    parse_energy_types,
+)
 from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
 from app.admin import setup_admin
 from app.tcgdex import (
@@ -466,6 +472,8 @@ def parse_optional_form_int(
 async def list_cards(
     request: Request, 
     group_id: Optional[str] = None,
+    sort_by: str = "name",
+    sort_order: str = "asc",
     group_created: bool = False,
     group_updated: bool = False,
     group_error: Optional[str] = None,
@@ -477,6 +485,18 @@ async def list_cards(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    sort_columns = {
+        "name": func.coalesce(func.nullif(Card.display_name, ""), Card.name),
+        "quantity": Card.quantity,
+        "price": Card.value,
+        "color": Card.average_color,
+        "collection": Card.collection_name,
+    }
+    if sort_by not in sort_columns:
+        raise HTTPException(status_code=422, detail="Invalid card sort field.")
+    if sort_order not in {"asc", "desc"}:
+        raise HTTPException(status_code=422, detail="Invalid card sort order.")
+
     groups = await list_user_card_groups(db, current_user.id)
     show_ungrouped = group_id == "ungrouped"
     selected_group = (
@@ -492,7 +512,25 @@ async def list_cards(
     elif show_ungrouped:
         card_query = card_query.where(Card.group_id.is_(None))
 
-    result = await db.execute(card_query.order_by(Card.name))
+    sort_column = sort_columns[sort_by]
+    sort_expression = (
+        sort_column.desc() if sort_order == "desc" else sort_column.asc()
+    )
+    order_expressions = []
+    if sort_by in {"quantity", "price", "color", "collection"}:
+        order_expressions.append(sort_column.is_(None).asc())
+    order_expressions.append(sort_expression)
+    if sort_by == "collection":
+        collection_number = (
+            Card.collection_number.desc()
+            if sort_order == "desc"
+            else Card.collection_number.asc()
+        )
+        order_expressions.extend(
+            [Card.collection_number.is_(None).asc(), collection_number]
+        )
+    order_expressions.append(Card.name.asc())
+    result = await db.execute(card_query.order_by(*order_expressions))
     cards = result.scalars().all()
     
     # Add image placeholder logic
@@ -512,6 +550,8 @@ async def list_cards(
             "group_color_text": CARD_GROUP_TEXT_COLORS,
             "selected_group": selected_group,
             "show_ungrouped": show_ungrouped,
+            "sort_by": sort_by,
+            "sort_order": sort_order,
             "group_created": group_created,
             "group_updated": group_updated,
             "group_error": group_error,
@@ -769,6 +809,7 @@ async def create_server_card_grid(
             quantity=card.quantity if card.quantity is not None else 0,
             image_path=_resolve_grid_asset_path(card.picture_path),
             has_image=bool(card.picture_path),
+            condition=card.condition,
         )
         for card in cards
     ]
@@ -844,6 +885,7 @@ async def create_card_page(
             "user": current_user,
             "groups": groups,
             "selected_group": selected_group,
+            "card_conditions": CARD_CONDITIONS,
         }
     )
 
@@ -890,6 +932,7 @@ async def add_cards_from_images(
             content = await picture.read()
             try:
                 extension = card_image_extension(picture.content_type, content)
+                average_color = await run_in_threadpool(average_image_color, content)
             except ValueError:
                 ignored_count += 1
                 continue
@@ -903,6 +946,7 @@ async def add_cards_from_images(
             db.add(Card(
                 name=name,
                 picture_path=f"uploads/{filename}",
+                average_color=average_color,
                 owner_id=current_user.id,
                 group_id=group.id if group else None,
             ))
@@ -1036,6 +1080,16 @@ async def save_cropped_cards(
 
     try:
         for name, content, extension in uploads:
+            try:
+                average_color = await run_in_threadpool(
+                    average_image_color, content
+                )
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=415,
+                    detail="The uploaded image could not be decoded safely.",
+                ) from error
+
             filename = f"{uuid.uuid4().hex}{extension}"
             file_path = os.path.join("static", "uploads", filename)
             written_paths.append(file_path)
@@ -1044,6 +1098,7 @@ async def save_cropped_cards(
             cards.append(Card(
                 name=name,
                 picture_path=f"uploads/{filename}",
+                average_color=average_color,
                 owner_id=current_user.id
             ))
 
@@ -1158,7 +1213,12 @@ async def create_card(
 
     try:
         energy_type_ids = parse_energy_types(energy_types)
-        normalized_average_color = parse_average_color(average_color)
+        normalized_condition = parse_card_condition(condition)
+        normalized_average_color = (
+            None
+            if picture and picture.filename
+            else parse_average_color(average_color)
+        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1171,6 +1231,15 @@ async def create_card(
         filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{picture.filename}"
         file_path = f"static/uploads/{filename}"
         content = await picture.read()
+        try:
+            normalized_average_color = await run_in_threadpool(
+                average_image_color, content
+            )
+        except ValueError as error:
+            raise HTTPException(
+                status_code=415,
+                detail="The uploaded image could not be decoded safely.",
+            ) from error
         with open(file_path, "wb") as f:
             f.write(content)
         picture_path = f"uploads/{filename}"
@@ -1190,7 +1259,7 @@ async def create_card(
         pokedex_id=pokedex_id,
         evolution_line_id=evolution_line_id,
         evolution_line_position=(evolution_line_position or "").strip() or None,
-        condition=(condition or "").strip() or None,
+        condition=normalized_condition,
         artist=(artist or "").strip() or None,
         is_ex=is_ex,
         is_big_ex=is_big_ex,
@@ -1252,7 +1321,13 @@ async def edit_card_page(
     groups = await list_user_card_groups(db, current_user.id)
     return templates.TemplateResponse(
         "edit.html", 
-        {"request": request, "card": card, "groups": groups, "user": current_user}
+        {
+            "request": request,
+            "card": card,
+            "groups": groups,
+            "user": current_user,
+            "card_conditions": CARD_CONDITIONS,
+        }
     )
 
 @app.post("/cards/edit/{card_id}")
@@ -1329,7 +1404,12 @@ async def edit_card(
 
     try:
         energy_type_ids = parse_energy_types(energy_types)
-        normalized_average_color = parse_average_color(average_color)
+        normalized_condition = parse_card_condition(condition)
+        normalized_average_color = (
+            None
+            if picture and picture.filename
+            else parse_average_color(average_color)
+        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1342,7 +1422,7 @@ async def edit_card(
     card.pokedex_id = pokedex_id
     card.evolution_line_id = evolution_line_id
     card.evolution_line_position = (evolution_line_position or "").strip() or None
-    card.condition = (condition or "").strip() or None
+    card.condition = normalized_condition
     card.artist = (artist or "").strip() or None
     card.is_ex = is_ex
     card.is_big_ex = is_big_ex
@@ -1384,16 +1464,27 @@ async def edit_card(
     
     # Handle image upload
     if picture and picture.filename:
+        content = await picture.read()
+        try:
+            uploaded_average_color = await run_in_threadpool(
+                average_image_color, content
+            )
+        except ValueError as error:
+            raise HTTPException(
+                status_code=415,
+                detail="The uploaded image could not be decoded safely.",
+            ) from error
+
         # Delete old image if exists
         if card.picture_path and os.path.exists(f"static/{card.picture_path}"):
             os.remove(f"static/{card.picture_path}")
         
         filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{picture.filename}"
         file_path = f"static/uploads/{filename}"
-        content = await picture.read()
         with open(file_path, "wb") as f:
             f.write(content)
         card.picture_path = f"uploads/{filename}"
+        card.average_color = uploaded_average_color
     
     card.updated_at = datetime.utcnow()
     await db.commit()
@@ -1463,6 +1554,7 @@ async def update_card_value(
 @app.post("/cards/delete/{card_id}")
 async def delete_card(
     card_id: int,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -1481,7 +1573,10 @@ async def delete_card(
     
     await db.delete(card)
     await db.commit()
-    
+
+    if "application/json" in request.headers.get("accept", "").lower():
+        return {"deleted_id": card_id}
+
     return RedirectResponse(url="/cards", status_code=303)
 
 @app.post("/cards/delete-selected")

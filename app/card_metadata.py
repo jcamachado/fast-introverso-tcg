@@ -1,5 +1,29 @@
 import re
+import warnings
+from io import BytesIO
 from typing import List, Optional
+
+from PIL import Image, ImageStat, UnidentifiedImageError
+
+
+CARD_CONDITIONS = (
+    "Very Damaged, DD",
+    "Damaged, D",
+    "Highly Played, HP",
+    "Mildly Played, MP",
+    "Softly Played, SP",
+    "Near Mint, NM",
+    "Mint, M",
+)
+
+
+def parse_card_condition(value: Optional[str]) -> Optional[str]:
+    condition = (value or "").strip()
+    if not condition:
+        return None
+    if condition not in CARD_CONDITIONS:
+        raise ValueError("Choose one of the available card conditions.")
+    return condition
 
 
 def validate_energy_type_ids(value: Optional[object]) -> Optional[List[int]]:
@@ -35,3 +59,25 @@ def parse_average_color(value: Optional[str]) -> Optional[str]:
     if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
         raise ValueError("Average color must be a hexadecimal color in #RRGGBB format.")
     return color.upper()
+
+
+def average_image_color(image_bytes: bytes) -> str:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(image_bytes)) as image:
+                image.load()
+                channel_averages = ImageStat.Stat(image.convert("RGB")).mean
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        OSError,
+        UnidentifiedImageError,
+        ValueError,
+    ) as error:
+        raise ValueError("The uploaded image could not be decoded safely.") from error
+
+    return "#" + "".join(
+        f"{int(channel_average + 0.5):02X}"
+        for channel_average in channel_averages
+    )

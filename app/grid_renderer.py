@@ -23,6 +23,7 @@ class GridCard:
     quantity: int
     image_path: Optional[Path]
     has_image: bool
+    condition: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,17 @@ class GridRenderResult:
 class GridTooLargeError(Exception):
     def __init__(self) -> None:
         super().__init__("Too many cards to fit in one grid.")
+
+
+CONDITION_MARKS = {
+    "Very Damaged, DD": ("DD", "#8B0000", "#000000"),
+    "Damaged, D": ("D", "#FF0000", "#000000"),
+    "Highly Played, HP": ("HP", "#FFA500", "#000000"),
+    "Mildly Played, MP": ("MP", "#FFFF00", "#404040"),
+    "Softly Played, SP": ("SP", "#006400", "#FFFFFF"),
+    "Near Mint, NM": ("NM", "#90EE90", "#FFFFFF"),
+    "Mint, M": ("M", "#0000FF", "#FFD700"),
+}
 
 
 @dataclass(frozen=True)
@@ -543,6 +555,30 @@ def _draw_placeholder(
     )
 
 
+def _draw_condition_mark(
+    canvas: Image.Image,
+    condition: Optional[str],
+    x: int,
+    y: int,
+    layout: _GridLayout,
+) -> None:
+    mark = CONDITION_MARKS.get(condition or "")
+    if mark is None:
+        return
+
+    text, fill, border = mark
+    draw = ImageDraw.Draw(canvas)
+    draw.text(
+        (x + layout.cell_width // 2, y + round(layout.cell_height * 0.8)),
+        text,
+        font=_font(max(1, round(34 * layout.scale)), bold=True),
+        fill=fill,
+        stroke_width=max(1, round(3 * layout.scale)),
+        stroke_fill=border,
+        anchor="mm",
+    )
+
+
 def _draw_grid_card(
     canvas: Image.Image,
     card: GridCard,
@@ -669,6 +705,7 @@ def _draw_grid_card(
                 stroke_fill="#ffffff",
                 anchor="mt",
             )
+    _draw_condition_mark(canvas, card.condition, x, y, layout)
     tile.close()
     return failed_image
 

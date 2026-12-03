@@ -167,13 +167,12 @@
 
         <div class="mb-3">
             <label class="form-label" for="condition">Condition</label>
-            <input
-                id="condition"
-                type="text"
-                name="condition"
-                class="form-control"
-                maxlength="30"
-            >
+            <select id="condition" name="condition" class="form-select">
+                <option value="">Select a condition</option>
+                {% for condition in card_conditions %}
+                <option value="{{ condition }}">{{ condition }}</option>
+                {% endfor %}
+            </select>
         </div>
 
         <section class="mb-4 p-3 border rounded" aria-labelledby="card-metadata-heading">
