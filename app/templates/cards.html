@@ -413,6 +413,17 @@
                         Share selected
                     </button>
                 </form>
+                <button
+                    id="addSelectedToGroupButton"
+                    class="btn btn-outline-primary"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#addSelectedToGroupModal"
+                    hidden
+                >
+                    <i class="bi bi-folder-plus me-1"></i>
+                    Add to group
+                </button>
                 <form id="deleteSelectedForm" method="post" action="/cards/delete-selected" class="m-0">
                     <input type="hidden" name="selected_ids" id="deleteSelectedIds">
                     {% if selected_group %}
@@ -443,6 +454,8 @@
                     {% if selected_group %}
                     <span class="group-color-dot" style="--group-color: {{ selected_group.color }}"></span>
                     <strong>{{ selected_group.name }}</strong>
+                    {% elif show_ungrouped %}
+                    <strong>No group</strong>
                     {% else %}
                     <strong>All cards</strong>
                     {% endif %}
@@ -513,6 +526,7 @@
                         onchange="this.form.submit()"
                     >
                         <option value="">All cards</option>
+                        <option value="ungrouped" {% if show_ungrouped %}selected{% endif %}>No group</option>
                         {% for group in groups %}
                         <option
                             value="{{ group.id }}"
@@ -537,6 +551,69 @@
             {% endif %}
             {% endif %}
 
+        </div>
+    </div>
+
+    <div
+        class="modal fade"
+        id="addSelectedToGroupModal"
+        tabindex="-1"
+        aria-labelledby="addSelectedToGroupTitle"
+        aria-hidden="true"
+    >
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="addSelectedToGroupForm" method="post" action="/cards/add-to-group">
+                    <input type="hidden" name="selected_ids" id="addToGroupSelectedIds">
+                    <input type="hidden" name="group_id" id="addToGroupId">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="addSelectedToGroupTitle">Add selected cards to a group</h2>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"
+                        ></button>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label" for="addToGroupName">Group</label>
+                        <input
+                            id="addToGroupName"
+                            class="form-control"
+                            type="text"
+                            list="addToGroupOptions"
+                            autocomplete="off"
+                            placeholder="Type to filter groups"
+                            required
+                        >
+                        <datalist id="addToGroupOptions">
+                            {% for group in groups %}
+                            <option value="{{ group.name }}" data-group-id="{{ group.id }}"></option>
+                            {% endfor %}
+                        </datalist>
+                        <div class="form-text">Type to filter, then select a group.</div>
+                        {% if not groups %}
+                        <div class="alert alert-warning mt-3 mb-0" role="status">
+                            Create a group before adding cards to one.
+                        </div>
+                        {% endif %}
+                        <div
+                            id="addToGroupError"
+                            class="alert alert-danger mt-3 mb-0"
+                            role="alert"
+                            hidden
+                        ></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">
+                            Cancel
+                        </button>
+                        <button id="confirmAddToGroupButton" class="btn btn-primary" type="submit" disabled>
+                            Confirm
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -605,7 +682,12 @@
 
     <div id="cardActionStatus" class="alert d-none mt-3" role="status" aria-live="polite"></div>
     
-    <div class="card-grid">
+    <div
+        id="cardGrid"
+        class="card-grid"
+        data-current-group-id="{{ selected_group.id if selected_group else '' }}"
+        data-show-ungrouped="{{ 'true' if show_ungrouped else 'false' }}"
+    >
         {% for card in cards %}
         <div
             class="card-item"
@@ -691,17 +773,18 @@
                 <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
             </div>
         </div>
-        {% else %}
-        {% if selected_group %}
-        <p>
-            No cards in “{{ selected_group.name }}” yet.
-            <a href="/cards/create?group_id={{ selected_group.id }}">Add a card to this group</a>.
-        </p>
-        {% else %}
-        <p>No cards yet. <a href="/cards/create">Add your first card!</a></p>
-        {% endif %}
         {% endfor %}
     </div>
+    <p id="cardsEmptyState" {% if cards %}hidden{% endif %}>
+        {% if selected_group %}
+        No cards in “{{ selected_group.name }}” yet.
+        <a href="/cards/create?group_id={{ selected_group.id }}">Add a card to this group</a>.
+        {% elif show_ungrouped %}
+        No cards without a group yet.
+        {% else %}
+        No cards yet. <a href="/cards/create">Add your first card!</a>
+        {% endif %}
+    </p>
     
 {% endblock %}
 

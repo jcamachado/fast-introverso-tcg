@@ -1,4 +1,4 @@
-const cardCheckboxes = Array.from(document.querySelectorAll(".select-checkbox"));
+let cardCheckboxes = Array.from(document.querySelectorAll(".select-checkbox"));
 const downloadGridButton = document.getElementById("downloadGridButton");
 const downloadGridLabel = document.getElementById("downloadGridLabel");
 const shareButton = document.getElementById("shareBtn");
@@ -12,6 +12,17 @@ const actionStatus = document.getElementById("cardActionStatus");
 const selectAllCardsButton = document.getElementById("selectAllCardsButton");
 const selectAllCardsLabel = document.getElementById("selectAllCardsLabel");
 const groupOperationFeedback = document.getElementById("groupOperationFeedback");
+const addSelectedToGroupButton = document.getElementById("addSelectedToGroupButton");
+const addSelectedToGroupModal = document.getElementById("addSelectedToGroupModal");
+const addSelectedToGroupForm = document.getElementById("addSelectedToGroupForm");
+const addToGroupSelectedIds = document.getElementById("addToGroupSelectedIds");
+const addToGroupId = document.getElementById("addToGroupId");
+const addToGroupName = document.getElementById("addToGroupName");
+const addToGroupOptions = document.getElementById("addToGroupOptions");
+const confirmAddToGroupButton = document.getElementById("confirmAddToGroupButton");
+const addToGroupError = document.getElementById("addToGroupError");
+const cardGrid = document.getElementById("cardGrid");
+const cardsEmptyState = document.getElementById("cardsEmptyState");
 let gridDownloadRunning = false;
 let gridDownloadDots = 0;
 let gridDownloadTimer = null;
@@ -48,6 +59,12 @@ function selectedCards() {
         .map((checkbox) => checkbox.closest(".card-item"));
 }
 
+function selectedCardIds() {
+    return cardCheckboxes
+        .filter((checkbox) => checkbox.checked)
+        .map((checkbox) => checkbox.dataset.id);
+}
+
 function updateSelectionActions() {
     const count = selectedCards().length;
     const allSelected = cardCheckboxes.length > 0 && count === cardCheckboxes.length;
@@ -63,12 +80,88 @@ function updateSelectionActions() {
     );
     downloadGridButton.disabled = count === 0 || gridDownloadRunning;
     shareButton.disabled = count === 0;
+    addSelectedToGroupButton.hidden = count === 0;
     deleteSelectedButton.hidden = count === 0;
     downloadGridLabel.textContent = gridDownloadRunning
         ? `Preparing grid${".".repeat(gridDownloadDots)}`
         : count
             ? `Download grid (${count})`
             : "Download grid";
+}
+
+function updateGroupPickerSelection() {
+    const option = Array.from(addToGroupOptions.options).find(
+        (candidate) => candidate.value === addToGroupName.value
+    );
+    addToGroupId.value = option ? option.dataset.groupId : "";
+    confirmAddToGroupButton.disabled = !addToGroupId.value;
+}
+
+function updateCardGroupBadge(cardElement, group) {
+    let badge = cardElement.querySelector(".card-group-badge");
+    if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "badge rounded-pill card-group-badge";
+        const checkbox = cardElement.querySelector(".select-checkbox");
+        checkbox.insertAdjacentElement("afterend", badge);
+    }
+
+    badge.textContent = group.group_name;
+    badge.title = group.group_name;
+    badge.setAttribute("aria-label", `Group: ${group.group_name}`);
+    badge.style.backgroundColor = group.group_color;
+    badge.style.color = group.group_text_color;
+}
+
+async function addSelectedCardsToGroup(event) {
+    event.preventDefault();
+    const ids = selectedCardIds();
+    if (!ids.length || !addToGroupId.value) return;
+
+    addToGroupSelectedIds.value = ids.join(",");
+    confirmAddToGroupButton.disabled = true;
+    addToGroupError.hidden = true;
+
+    try {
+        const response = await fetch(addSelectedToGroupForm.action, {
+            method: "POST",
+            body: new FormData(addSelectedToGroupForm),
+            headers: { Accept: "application/json" }
+        });
+        let result;
+        try {
+            result = await response.json();
+        } catch {
+            throw new Error("The server returned an invalid response.");
+        }
+        if (!response.ok) {
+            throw new Error(result.detail || "Could not add the selected cards to the group.");
+        }
+
+        const cardsToUpdate = selectedCards();
+        const currentGroupId = cardGrid.dataset.currentGroupId;
+        const shouldRemoveCards = cardGrid.dataset.showUngrouped === "true"
+            || (currentGroupId && currentGroupId !== String(result.group_id));
+        cardsToUpdate.forEach((cardElement) => {
+            const checkbox = cardElement.querySelector(".select-checkbox");
+            checkbox.checked = false;
+            if (shouldRemoveCards) {
+                cardElement.remove();
+            } else {
+                updateCardGroupBadge(cardElement, result);
+            }
+        });
+        cardCheckboxes = cardCheckboxes.filter((checkbox) => checkbox.isConnected);
+        cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
+        updateSelectionActions();
+        setActionStatus("Selected cards added to group.", "success");
+        window.bootstrap.Modal.getOrCreateInstance(addSelectedToGroupModal).hide();
+    } catch (error) {
+        console.error(error);
+        addToGroupError.textContent = error.message;
+        addToGroupError.hidden = false;
+        confirmAddToGroupButton.disabled = !addToGroupId.value;
+    }
 }
 
 function startGridDownloadAnimation(cardCount) {
@@ -789,18 +882,14 @@ selectAllCardsButton.addEventListener("click", () => {
 
 downloadGridButton.addEventListener("click", downloadSelectedGrid);
 shareButton.addEventListener("click", function () {
-    const ids = cardCheckboxes
-        .filter((checkbox) => checkbox.checked)
-        .map((checkbox) => checkbox.dataset.id);
+    const ids = selectedCardIds();
     if (!ids.length) return;
     selectedIdsInput.value = ids.join(",");
     shareForm.submit();
 });
 
 deleteSelectedButton.addEventListener("click", () => {
-    const ids = cardCheckboxes
-        .filter((checkbox) => checkbox.checked)
-        .map((checkbox) => checkbox.dataset.id);
+    const ids = selectedCardIds();
     if (!ids.length) return;
 
     const cardLabel = ids.length === 1 ? "card" : "cards";
@@ -811,5 +900,18 @@ deleteSelectedButton.addEventListener("click", () => {
     deleteSelectedIdsInput.value = ids.join(",");
     deleteSelectedForm.submit();
 });
+
+addSelectedToGroupModal.addEventListener("show.bs.modal", () => {
+    addToGroupSelectedIds.value = selectedCardIds().join(",");
+    addToGroupName.value = "";
+    addToGroupId.value = "";
+    confirmAddToGroupButton.disabled = true;
+    addToGroupError.hidden = true;
+});
+addToGroupName.addEventListener("input", () => {
+    updateGroupPickerSelection();
+    addToGroupError.hidden = true;
+});
+addSelectedToGroupForm.addEventListener("submit", addSelectedCardsToGroup);
 
 updateSelectionActions();

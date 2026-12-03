@@ -438,6 +438,30 @@ async def get_owned_card_group(
     return group
 
 
+def parse_optional_form_int(
+    value: Optional[str],
+    field_name: str,
+    minimum: Optional[int] = None,
+) -> Optional[int]:
+    if value is None or not value.strip():
+        return None
+
+    try:
+        parsed_value = int(value)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be an integer.",
+        ) from error
+
+    if minimum is not None and parsed_value < minimum:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be at least {minimum}.",
+        )
+    return parsed_value
+
+
 @app.get("/cards", response_class=HTMLResponse)
 async def list_cards(
     request: Request, 
@@ -454,12 +478,19 @@ async def list_cards(
     current_user: User = Depends(get_current_user)
 ):
     groups = await list_user_card_groups(db, current_user.id)
-    selected_group = await get_owned_card_group(db, current_user.id, group_id)
+    show_ungrouped = group_id == "ungrouped"
+    selected_group = (
+        None
+        if show_ungrouped
+        else await get_owned_card_group(db, current_user.id, group_id)
+    )
     card_query = select(Card).options(selectinload(Card.group)).where(
         Card.owner_id == current_user.id
     )
     if selected_group is not None:
         card_query = card_query.where(Card.group_id == selected_group.id)
+    elif show_ungrouped:
+        card_query = card_query.where(Card.group_id.is_(None))
 
     result = await db.execute(card_query.order_by(Card.name))
     cards = result.scalars().all()
@@ -480,6 +511,7 @@ async def list_cards(
             "group_colors": CARD_GROUP_COLORS,
             "group_color_text": CARD_GROUP_TEXT_COLORS,
             "selected_group": selected_group,
+            "show_ungrouped": show_ungrouped,
             "group_created": group_created,
             "group_updated": group_updated,
             "group_error": group_error,
@@ -581,6 +613,58 @@ async def edit_card_group(
         f"/cards?group_id={group.id}&group_updated=true",
         status_code=303
     )
+
+
+@app.post("/cards/add-to-group")
+async def add_selected_cards_to_group(
+    selected_ids: str = Form(...),
+    group_id: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        card_ids = {
+            int(value)
+            for value in selected_ids.split(",")
+            if value.strip()
+        }
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid selected card IDs.",
+        ) from error
+    if not card_ids:
+        raise HTTPException(
+            status_code=422,
+            detail="Select at least one card to add to a group.",
+        )
+
+    group = await get_owned_card_group(db, current_user.id, group_id)
+    if group is None:
+        raise HTTPException(status_code=422, detail="Choose a group.")
+
+    result = await db.execute(
+        select(Card).where(
+            Card.id.in_(card_ids),
+            Card.owner_id == current_user.id,
+        )
+    )
+    cards = result.scalars().all()
+    if len(cards) != len(card_ids):
+        raise HTTPException(status_code=404, detail="One or more cards were not found.")
+
+    for card in cards:
+        card.group_id = group.id
+    await db.commit()
+
+    return {
+        "group_id": group.id,
+        "group_name": group.name,
+        "group_color": group.color,
+        "group_text_color": CARD_GROUP_TEXT_COLORS.get(group.color, "#1f2937"),
+        "count": len(cards),
+    }
+
 
 @app.post("/cards/share")
 async def share_cards(
@@ -1015,8 +1099,8 @@ async def create_card(
     name: str = Form(...),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
-    pokedex_id: Optional[int] = Form(None),
-    evolution_line_id: Optional[int] = Form(None),
+    pokedex_id: Optional[str] = Form(None),
+    evolution_line_id: Optional[str] = Form(None),
     evolution_line_position: Optional[str] = Form(None, max_length=30),
     condition: Optional[str] = Form(None, max_length=30),
     artist: Optional[str] = Form(None, max_length=100),
@@ -1033,17 +1117,17 @@ async def create_card(
     set_code: Optional[str] = Form(None, max_length=30),
     is_dark: bool = Form(False),
     is_light: bool = Form(False),
-    release_year: Optional[int] = Form(None),
+    release_year: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
-    card_owner_id: Optional[int] = Form(None, ge=1),
+    card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
     average_color: Optional[str] = Form(None, max_length=7),
     extra_text_name: Optional[str] = Form(None, max_length=100),
-    rarity: Optional[int] = Form(None),
-    hp: Optional[int] = Form(None),
-    level: Optional[int] = Form(None),
-    origin_region: Optional[int] = Form(None),
+    rarity: Optional[str] = Form(None),
+    hp: Optional[str] = Form(None),
+    level: Optional[str] = Form(None),
+    origin_region: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
@@ -1056,6 +1140,22 @@ async def create_card(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    pokedex_id = parse_optional_form_int(pokedex_id, "Pokédex ID")
+    evolution_line_id = parse_optional_form_int(
+        evolution_line_id,
+        "Evolution line ID",
+    )
+    release_year = parse_optional_form_int(release_year, "Release year")
+    card_owner_id = parse_optional_form_int(
+        card_owner_id,
+        "Card owner ID",
+        minimum=1,
+    )
+    rarity = parse_optional_form_int(rarity, "Rarity")
+    hp = parse_optional_form_int(hp, "HP")
+    level = parse_optional_form_int(level, "Level")
+    origin_region = parse_optional_form_int(origin_region, "Origin region")
+
     try:
         energy_type_ids = parse_energy_types(energy_types)
         normalized_average_color = parse_average_color(average_color)
@@ -1162,8 +1262,8 @@ async def edit_card(
     name: str = Form(...),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
-    pokedex_id: Optional[int] = Form(None),
-    evolution_line_id: Optional[int] = Form(None),
+    pokedex_id: Optional[str] = Form(None),
+    evolution_line_id: Optional[str] = Form(None),
     evolution_line_position: Optional[str] = Form(None, max_length=30),
     condition: Optional[str] = Form(None, max_length=30),
     artist: Optional[str] = Form(None, max_length=100),
@@ -1180,17 +1280,17 @@ async def edit_card(
     set_code: Optional[str] = Form(None, max_length=30),
     is_dark: bool = Form(False),
     is_light: bool = Form(False),
-    release_year: Optional[int] = Form(None),
+    release_year: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
-    card_owner_id: Optional[int] = Form(None, ge=1),
+    card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
     average_color: Optional[str] = Form(None, max_length=7),
     extra_text_name: Optional[str] = Form(None, max_length=100),
-    rarity: Optional[int] = Form(None),
-    hp: Optional[int] = Form(None),
-    level: Optional[int] = Form(None),
-    origin_region: Optional[int] = Form(None),
+    rarity: Optional[str] = Form(None),
+    hp: Optional[str] = Form(None),
+    level: Optional[str] = Form(None),
+    origin_region: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
@@ -1210,6 +1310,22 @@ async def edit_card(
     
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
+
+    pokedex_id = parse_optional_form_int(pokedex_id, "Pokédex ID")
+    evolution_line_id = parse_optional_form_int(
+        evolution_line_id,
+        "Evolution line ID",
+    )
+    release_year = parse_optional_form_int(release_year, "Release year")
+    card_owner_id = parse_optional_form_int(
+        card_owner_id,
+        "Card owner ID",
+        minimum=1,
+    )
+    rarity = parse_optional_form_int(rarity, "Rarity")
+    hp = parse_optional_form_int(hp, "HP")
+    level = parse_optional_form_int(level, "Level")
+    origin_region = parse_optional_form_int(origin_region, "Origin region")
 
     try:
         energy_type_ids = parse_energy_types(energy_types)
@@ -1282,7 +1398,7 @@ async def edit_card(
     card.updated_at = datetime.utcnow()
     await db.commit()
     
-    return RedirectResponse(url="/cards", status_code=303)
+    return RedirectResponse(url=f"/cards/{card_id}", status_code=303)
 
 @app.get("/cards/{card_id}", response_class=HTMLResponse)
 async def card_detail_page(
