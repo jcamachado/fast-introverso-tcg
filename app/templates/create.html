@@ -55,6 +55,30 @@
         </div>
 
         <div class="mb-3">
+            <label class="form-label" for="display-name">Display name</label>
+            <input
+                id="display-name"
+                type="text"
+                name="display_name"
+                class="form-control"
+                maxlength="100"
+            >
+            <div class="form-text">Optional name shown in your card listing.</div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="card-language">Card language</label>
+            <input
+                id="card-language"
+                type="text"
+                name="language"
+                class="form-control"
+                maxlength="30"
+                placeholder="e.g. English or Japanese"
+            >
+        </div>
+
+        <div class="mb-3">
             <label class="form-label" for="card-group">Group</label>
             <select id="card-group" name="group_id" class="form-select">
                 <option value="">No group</option>
@@ -120,7 +144,7 @@
         </div>
 
         <div class="mb-3">
-            <label class="form-label">Value</label>
+            <label class="form-label">Value (R$)</label>
             <input
                 type="number"
                 name="value"

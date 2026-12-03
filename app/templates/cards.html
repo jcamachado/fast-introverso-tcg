@@ -238,6 +238,37 @@
         white-space: pre-line;
     }
 
+    .card-quantity-controls,
+    .card-value-controls {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
+    .card-quantity-controls .btn {
+        width: 2rem;
+        padding-inline: 0;
+    }
+
+    .card-value-input {
+        min-width: 0;
+        max-width: 9rem;
+    }
+
+    .card-inline-status {
+        min-height: 1.25rem;
+    }
+
+    .card-inline-status.is-saved {
+        animation: card-save-confirm 0.8s ease;
+    }
+
+    @keyframes card-save-confirm {
+        0% { opacity: 0; transform: scale(0.8); }
+        35% { opacity: 1; transform: scale(1.08); }
+        100% { opacity: 0; transform: scale(1); }
+    }
+
     {% if selected_group %}
     body {
         background:
@@ -578,7 +609,7 @@
         <div
             class="card-item"
             data-id="{{ card.id }}"
-            data-card-name="{{ card.name }}"
+            data-card-name="{{ card.display_name or card.name }}"
             data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
         >
             <div class="card-top-actions">
@@ -586,7 +617,7 @@
                     type="checkbox"
                     class="form-check-input select-checkbox"
                     data-id="{{ card.id }}"
-                    aria-label="Select {{ card.name }}"
+                    aria-label="Select {{ card.display_name or card.name }}"
                 >
                 {% if card.group %}
                 <span
@@ -599,8 +630,8 @@
                 <a
                     href="/cards/edit/{{ card.id }}"
                     class="btn btn-sm btn-outline-primary card-icon-action"
-                    title="Edit {{ card.name }}"
-                    aria-label="Edit {{ card.name }}"
+                    title="Edit {{ card.display_name or card.name }}"
+                    aria-label="Edit {{ card.display_name or card.name }}"
                 >
                     <i class="bi bi-pencil"></i>
                 </a>
@@ -613,25 +644,50 @@
                     <button
                         type="submit"
                         class="btn btn-sm btn-outline-danger card-icon-action"
-                        title="Delete {{ card.name }}"
-                        aria-label="Delete {{ card.name }}"
+                        title="Delete {{ card.display_name or card.name }}"
+                        aria-label="Delete {{ card.display_name or card.name }}"
                     >
                         <i class="bi bi-trash"></i>
                     </button>
                 </form>
             </div>
             {% if card.has_image %}
-                <img src="/static/{{ card.picture_path }}" alt="{{ card.name }}">
+                <img src="/static/{{ card.picture_path }}" alt="{{ card.display_name or card.name }}">
             {% else %}
                 <div class="placeholder">No Image</div>
             {% endif %}
             
-            <h3>{{ card.name }}</h3>
+            <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none">{{ card.display_name or card.name }}</a></h3>
             <p><strong>Variant:</strong> {{ card.variant or 'N/A' }}</p>
             <p><strong>Collection:</strong> {{ card.collection_name or 'N/A' }}</p>
             <p><strong>Number:</strong> {{ card.number or 'N/A' }}</p>
-            <p><strong>Quantity:</strong> {{ card.quantity }}</p>
-            <p><strong>Value:</strong> ${{ "%.2f"|format(card.value) }}</p>
+            <p><strong>Language:</strong> {{ card.language or 'N/A' }}</p>
+            <div class="mb-2">
+                <strong>Quantity:</strong>
+                <div class="card-quantity-controls mt-1">
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-quantity-step="-1" aria-label="Subtract one">−</button>
+                    <span data-card-quantity>{{ card.quantity }}</span>
+                    <button class="btn btn-sm btn-outline-secondary" type="button" data-quantity-step="1" aria-label="Add one">+</button>
+                </div>
+                <div class="card-inline-status small text-muted" data-quantity-status aria-live="polite"></div>
+            </div>
+            <div class="mb-2">
+                <label class="form-label mb-1" for="card-value-{{ card.id }}">Value (R$)</label>
+                <div class="card-value-controls">
+                    <span>R$</span>
+                    <input
+                        id="card-value-{{ card.id }}"
+                        class="form-control form-control-sm card-value-input"
+                        type="text"
+                        inputmode="decimal"
+                        value="{{ '%.2f'|format(card.value) }}"
+                        data-card-value
+                        aria-label="Card value in Brazilian reais"
+                    >
+                    <button class="btn btn-sm btn-outline-primary" type="button" data-value-save hidden>Confirm</button>
+                </div>
+                <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
+            </div>
         </div>
         {% else %}
         {% if selected_group %}
@@ -649,4 +705,5 @@
 
 {% block extra_js %}
 <script src="/static/cards.js"></script>
+<script src="/static/card-inline-edit.js"></script>
 {% endblock %}

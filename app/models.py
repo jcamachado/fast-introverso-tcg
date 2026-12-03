@@ -61,6 +61,8 @@ class Card(Base):
     
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
+    display_name = Column(String(100), nullable=True)
+    language = Column(String(30), nullable=True)
     variant = Column(String(50), nullable=True)
     collection_name = Column(String(50), nullable=True)
     number = Column(String(20), nullable=True)

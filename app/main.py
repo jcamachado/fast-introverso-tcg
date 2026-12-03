@@ -25,6 +25,12 @@ load_dotenv()
 # IMPORTANT: These imports should be in this order
 from app.database import engine, Base, get_db
 from app.models import CardGroup, User, Card
+from app.card_updates import (
+    CardQuantityUpdate,
+    CardValueUpdate,
+    persist_card_quantity,
+    persist_card_value,
+)
 from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
 from app.admin import setup_admin
 from app.tcgdex import (
@@ -74,6 +80,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 # Templates
 templates = Jinja2Templates(directory="app/templates")
 
+
 # Setup admin - wrap in try/except for safety
 try:
     setup_admin(app)
@@ -106,6 +113,30 @@ async def startup():
                     )
 
         await conn.run_sync(add_missing_profile_columns)
+
+        def add_missing_card_display_name(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if "display_name" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE cards ADD COLUMN display_name VARCHAR(100)"
+                )
+
+        await conn.run_sync(add_missing_card_display_name)
+
+        def add_missing_card_language(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if "language" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE cards ADD COLUMN language VARCHAR(30)"
+                )
+
+        await conn.run_sync(add_missing_card_language)
 
         def add_missing_card_group_column(sync_conn):
             columns = {
@@ -511,13 +542,15 @@ async def share_cards(
         # Flatten all fields into a string
         fields = [
             card.name,
+            card.display_name or "",
+            card.language or "",
             card.variant or "",
             card.collection_name or "",
             card.number or "",
             card.collection_number or "",
             card.picture_path or "",
             str(card.quantity),
-            str(card.value),
+            f"R$ {card.value}",
             json.dumps(card.extra_data) if card.extra_data else ""
         ]
         lines.append(" | ".join(fields))
@@ -790,13 +823,15 @@ async def download_cropped_cards(
 async def create_card(
     request: Request,
     name: str = Form(...),
+    display_name: Optional[str] = Form(None, max_length=100),
+    language: Optional[str] = Form(None, max_length=30),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
-    quantity: int = Form(1),
-    value: float = Form(0.0),
+    quantity: int = Form(1, ge=1),
+    value: float = Form(0.0, ge=0),
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
@@ -825,6 +860,8 @@ async def create_card(
     
     new_card = Card(
         name=name,
+        display_name=display_name.strip() or None if display_name else None,
+        language=language.strip() or None if language else None,
         variant=variant,
         collection_name=collection_name,
         number=number,
@@ -869,13 +906,15 @@ async def edit_card(
     request: Request,
     card_id: int,
     name: str = Form(...),
+    display_name: Optional[str] = Form(None, max_length=100),
+    language: Optional[str] = Form(None, max_length=30),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
-    quantity: int = Form(1),
-    value: float = Form(0.0),
+    quantity: int = Form(1, ge=1),
+    value: float = Form(0.0, ge=0),
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
@@ -893,6 +932,8 @@ async def edit_card(
 
     # Update fields
     card.name = name
+    card.display_name = display_name.strip() or None if display_name else None
+    card.language = language.strip() or None if language else None
     card.group_id = group.id if group else None
     card.variant = variant
     card.collection_name = collection_name
@@ -924,6 +965,66 @@ async def edit_card(
     await db.commit()
     
     return RedirectResponse(url="/cards", status_code=303)
+
+@app.get("/cards/{card_id}", response_class=HTMLResponse)
+async def card_detail_page(
+    request: Request,
+    card_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    result = await db.execute(
+        select(Card).options(selectinload(Card.group)).where(
+            Card.id == card_id,
+            Card.owner_id == current_user.id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    return templates.TemplateResponse(
+        "card_detail.html",
+        {
+            "request": request,
+            "user": current_user,
+            "card": card,
+            "has_image": bool(
+                card.picture_path
+                and os.path.exists(f"static/{card.picture_path}")
+            ),
+        },
+    )
+
+
+@app.patch("/api/cards/{card_id}/quantity")
+async def update_card_quantity(
+    card_id: int,
+    update: CardQuantityUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await persist_card_quantity(
+        db,
+        card_id,
+        current_user.id,
+        update.quantity,
+    )
+
+
+@app.patch("/api/cards/{card_id}/value")
+async def update_card_value(
+    card_id: int,
+    update: CardValueUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await persist_card_value(
+        db,
+        card_id,
+        current_user.id,
+        update.value,
+    )
 
 @app.post("/cards/delete/{card_id}")
 async def delete_card(

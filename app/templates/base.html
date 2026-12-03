@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -192,6 +192,13 @@
                 </ul>
 
                 <ul class="navbar-nav">
+                    <li class="nav-item d-flex align-items-center me-lg-2">
+                        <label class="visually-hidden" for="languageSelector">Language</label>
+                        <select id="languageSelector" class="form-select form-select-sm">
+                            <option value="en">English</option>
+                            <option value="pt-BR" selected>Português (Brasil)</option>
+                        </select>
+                    </li>
                     {% if user %}
                     <li class="nav-item dropdown">
                         <a
@@ -270,6 +277,7 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/i18n.js"></script>
 
     {% block extra_js %}{% endblock %}
 </body>

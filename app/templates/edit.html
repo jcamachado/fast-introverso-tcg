@@ -1,18 +1,35 @@
-<!-- app/templates/edit.html -->
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Edit Card</title>
-    <style>
-        /* Same styles as create.html */
-    </style>
-</head>
-<body>
-    <h1>Edit Card</h1>
+{% extends "base.html" %}
+
+{% block title %}Edit Card{% endblock %}
+
+{% block content %}
+<h1>Edit Card</h1>
+<div class="surface p-4">
     <form method="post" enctype="multipart/form-data">
         <div class="form-group">
             <label>Name:</label>
             <input type="text" name="name" value="{{ card.name }}" required>
+        </div>
+        <div class="form-group mb-3">
+            <label for="display-name">Display name:</label>
+            <input
+                id="display-name"
+                type="text"
+                name="display_name"
+                maxlength="100"
+                value="{{ card.display_name or '' }}"
+            >
+        </div>
+        <div class="form-group mb-3">
+            <label for="card-language">Card language:</label>
+            <input
+                id="card-language"
+                type="text"
+                name="language"
+                maxlength="30"
+                value="{{ card.language or '' }}"
+                placeholder="e.g. English or Japanese"
+            >
         </div>
         <div class="form-group">
             <label for="card-group">Group:</label>
@@ -29,6 +46,14 @@
             <label>Variant:</label>
             <input type="text" name="variant" value="{{ card.variant or '' }}">
         </div>
+        <div class="form-group mb-3">
+            <label>Value (R$):</label>
+            <input type="number" name="value" value="{{ card.value }}" step="0.01" min="0">
+        </div>
+        <div class="form-group mb-3">
+            <label>Quantity:</label>
+            <input type="number" name="quantity" value="{{ card.quantity }}" min="1">
+        </div>
         <!-- ... similar for all fields ... -->
         <div class="form-group">
             <label>Current Picture:</label>
@@ -43,5 +68,5 @@
         <button type="submit">Update Card</button>
         <a href="/cards" class="btn-back">Cancel</a>
     </form>
-</body>
-</html>
+</div>
+{% endblock %}

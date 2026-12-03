@@ -1,5 +1,16 @@
 # fast-introverso-tcg
 
+## Currency, languages, and card details
+
+Card values are entered and shown in Brazilian reais (R$); existing stored
+amounts are not exchange-converted. Brazilian Portuguese is the default; use
+the language selector in the navigation bar to switch between English and
+Brazilian Portuguese. The selection is saved in this browser.
+
+Cards can have an optional display name, used in the collection listing. Open a
+card to see its display and original names. From the listing, use the quantity
+controls or edit a card's value; each change is saved to the database.
+
 source /home/jaxe/Repositories/fasttcg/fast-introverso-tcg/venv/bin/activate
 
 sqlite3 tcg.db ".schema users"

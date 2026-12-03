@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}{{ card.display_name or card.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="mb-0">{{ card.display_name or card.name }}</h1>
+    <a href="/cards" class="btn btn-outline-secondary">Back to cards</a>
+</div>
+
+<section class="surface p-4">
+    <div class="row g-4">
+        <div class="col-md-4">
+            {% if has_image %}
+            <img class="img-fluid" src="/static/{{ card.picture_path }}" alt="{{ card.display_name or card.name }}">
+            {% else %}
+            <div class="text-muted">No image</div>
+            {% endif %}
+        </div>
+        <div class="col-md-8">
+            <dl class="row mb-0">
+                <dt class="col-sm-4">Display name</dt>
+                <dd class="col-sm-8">{{ card.display_name or card.name }}</dd>
+                <dt class="col-sm-4">Original name</dt>
+                <dd class="col-sm-8">{{ card.name }}</dd>
+                <dt class="col-sm-4">Card language</dt>
+                <dd class="col-sm-8">{{ card.language or 'N/A' }}</dd>
+                <dt class="col-sm-4">Variant</dt>
+                <dd class="col-sm-8">{{ card.variant or 'N/A' }}</dd>
+                <dt class="col-sm-4">Collection</dt>
+                <dd class="col-sm-8">{{ card.collection_name or 'N/A' }}</dd>
+                <dt class="col-sm-4">Number</dt>
+                <dd class="col-sm-8">{{ card.number or 'N/A' }}</dd>
+                <dt class="col-sm-4">Quantity</dt>
+                <dd class="col-sm-8">{{ card.quantity }}</dd>
+                <dt class="col-sm-4">Value</dt>
+                <dd class="col-sm-8"><span data-currency-value="{{ card.value }}"></span></dd>
+            </dl>
+            <a href="/cards/edit/{{ card.id }}" class="btn btn-primary mt-3">Edit card</a>
+        </div>
+    </div>
+</section>
+{% endblock %}

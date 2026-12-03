@@ -87,16 +87,16 @@ class UserAdmin(ModelAdmin):
 class CardAdmin(ModelAdmin):
     model = Card
     icon = "fa-id-card"
-    list_display = ["id", "name", "variant", "collection_name", "quantity", "value", "owner", "created_at"]
+    list_display = ["id", "name", "display_name", "language", "variant", "collection_name", "quantity", "value", "owner", "created_at"]
     list_display_links = ["id", "name"]
-    search_fields = ["name", "variant", "collection_name", "number", "collection_number"]
+    search_fields = ["name", "display_name", "language", "variant", "collection_name", "number", "collection_number"]
     list_filter = ["collection_name", "created_at", "owner_id"]
     list_per_page = 25
     ordering = ["-created_at", "name"]
     
     fields = [
         "name", "variant", "collection_name", "number", "collection_number",
-        "quantity", "value", "owner", "picture_path", "extra_data",
+        "display_name", "language", "quantity", "value", "owner", "picture_path", "extra_data",
         "created_at", "updated_at"
     ]
     readonly_fields = ["id", "created_at", "updated_at"]
