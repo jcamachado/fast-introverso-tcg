@@ -89,6 +89,21 @@ CARD_GROUP_COLOR_VALUES = {color["value"] for color in CARD_GROUP_COLORS}
 CARD_GROUP_TEXT_COLORS = {
     color["value"]: color["text_color"] for color in CARD_GROUP_COLORS
 }
+POKEMON_REGIONS = (
+    {"id": 1, "name": "Kanto"},
+    {"id": 2, "name": "Johto"},
+    {"id": 3, "name": "Hoenn"},
+    {"id": 4, "name": "Sinnoh"},
+    {"id": 5, "name": "Unova"},
+    {"id": 6, "name": "Kalos"},
+    {"id": 7, "name": "Alola"},
+    {"id": 8, "name": "Galar"},
+    {"id": 9, "name": "Hisui"},
+    {"id": 10, "name": "Paldea"},
+)
+POKEMON_REGION_NAMES = {
+    region["id"]: region["name"] for region in POKEMON_REGIONS
+}
 
 # Static files
 os.makedirs("static/uploads", exist_ok=True)
@@ -886,6 +901,7 @@ async def create_card_page(
             "groups": groups,
             "selected_group": selected_group,
             "card_conditions": CARD_CONDITIONS,
+            "pokemon_regions": POKEMON_REGIONS,
         }
     )
 
@@ -1409,6 +1425,7 @@ async def edit_card_page(
             "groups": groups,
             "user": current_user,
             "card_conditions": CARD_CONDITIONS,
+            "pokemon_regions": POKEMON_REGIONS,
         }
     )
 
@@ -1631,6 +1648,7 @@ async def card_detail_page(
             "request": request,
             "user": current_user,
             "card": card,
+            "pokemon_region_names": POKEMON_REGION_NAMES,
             "has_image": bool(
                 card.picture_path
                 and os.path.exists(f"static/{card.picture_path}")

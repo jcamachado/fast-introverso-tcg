@@ -229,7 +229,12 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label" for="origin-region">Origin region</label>
-                    <input id="origin-region" type="number" name="origin_region" class="form-control" step="1">
+                    <select id="origin-region" name="origin_region" class="form-select">
+                        <option value="" selected>Select a region</option>
+                        {% for region in pokemon_regions %}
+                        <option value="{{ region.id }}">{{ region.name }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
             </div>
             <div class="row g-2 mt-2">

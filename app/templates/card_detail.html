@@ -68,7 +68,7 @@
                 <dt class="col-sm-4">Level</dt>
                 <dd class="col-sm-8">{{ card.level if card.level is not none else 'N/A' }}</dd>
                 <dt class="col-sm-4">Origin region</dt>
-                <dd class="col-sm-8">{{ card.origin_region if card.origin_region is not none else 'N/A' }}</dd>
+                <dd class="col-sm-8">{{ pokemon_region_names.get(card.origin_region, card.origin_region) if card.origin_region is not none else 'N/A' }}</dd>
                 {% for field, label in [
                     ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
                     ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),

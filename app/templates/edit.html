@@ -129,7 +129,17 @@
         </div>
         <div class="form-group mb-3">
             <label for="origin-region">Origin region:</label>
-            <input id="origin-region" type="number" name="origin_region" step="1" value="{{ card.origin_region if card.origin_region is not none else '' }}">
+            <select id="origin-region" name="origin_region">
+                <option value="" {% if card.origin_region is none %}selected{% endif %}>Select a region</option>
+                {% if card.origin_region is not none and card.origin_region not in pokemon_region_names %}
+                <option value="{{ card.origin_region }}" selected>{{ card.origin_region }}</option>
+                {% endif %}
+                {% for region in pokemon_regions %}
+                <option value="{{ region.id }}" {% if card.origin_region == region.id %}selected{% endif %}>
+                    {{ region.name }}
+                </option>
+                {% endfor %}
+            </select>
         </div>
         <div class="row g-2 mb-3">
             {% for field, label in [

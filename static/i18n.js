@@ -124,6 +124,7 @@ const englishToPortuguese = {
     "Level:": "Nível:",
     "Origin region": "Região de origem",
     "Origin region:": "Região de origem:",
+    "Select a region": "Selecione uma região",
     "Yes": "Sim",
     "No": "Não",
     "Energy type IDs must be a list of unique positive integers.": "Os IDs dos tipos de energia devem ser uma lista de números inteiros positivos e únicos.",
