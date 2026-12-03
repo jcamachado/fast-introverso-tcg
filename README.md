@@ -11,6 +11,13 @@ Cards can have an optional display name, used in the collection listing. Open a
 card to see its display and original names. From the listing, use the quantity
 controls or edit a card's value; each change is saved to the database.
 
+## Collection card grids
+
+On **My Cards**, select cards and choose **Download grid**. Grids of up to 25
+cards are rendered in the browser; larger selections use the Python backend and
+the original card image resolution where possible. Backend grids are limited to
+10,000 cards and 60 megapixels to bound rendering resources.
+
 source /home/jaxe/Repositories/fasttcg/fast-introverso-tcg/venv/bin/activate
 
 sqlite3 tcg.db ".schema users"

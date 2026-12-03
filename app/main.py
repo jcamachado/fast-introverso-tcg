@@ -1,8 +1,14 @@
 # app/main.py (excerpt showing the relevant parts)
 from fastapi import FastAPI, Request, Form, UploadFile, File, Depends, HTTPException, Response
-from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from fastapi.responses import (
+    HTMLResponse,
+    RedirectResponse,
+    PlainTextResponse,
+    StreamingResponse,
+)
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, inspect
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -12,12 +18,15 @@ import logging
 import os
 import re
 import shutil
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime
-from typing import List, Optional
+from pathlib import Path
+from typing import BinaryIO, Iterator, List, Optional
 import json
 from dotenv import load_dotenv
+from starlette.concurrency import run_in_threadpool
 
 # Load environment variables
 load_dotenv()
@@ -46,6 +55,7 @@ from app.crop_utils import (
     is_jpeg_upload,
 )
 from app.profile_utils import normalize_social_handle, profile_image_extension
+from app.grid_renderer import GridCard, GridTooLargeError, create_card_grid
 
 app = FastAPI(title="TCG Collection Manager")
 logger = logging.getLogger(__name__)
@@ -79,6 +89,11 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Templates
 templates = Jinja2Templates(directory="app/templates")
+
+
+class CardGridRequest(BaseModel):
+    card_ids: List[PositiveInt] = Field(min_length=26, max_length=10_000)
+    group_id: Optional[PositiveInt] = None
 
 
 # Setup admin - wrap in try/except for safety
@@ -564,6 +579,121 @@ async def share_cards(
         f.write(output)
     
     return PlainTextResponse(output, media_type="text/plain")
+
+
+def _resolve_grid_asset_path(relative_path: Optional[str]) -> Optional[Path]:
+    if not relative_path:
+        return None
+    static_root = os.path.realpath("static")
+    try:
+        asset_path = os.path.realpath(os.path.join(static_root, relative_path))
+        if os.path.commonpath((static_root, asset_path)) != static_root:
+            return None
+    except (OSError, ValueError):
+        return None
+    return Path(asset_path) if os.path.isfile(asset_path) else None
+
+
+def _stream_grid_file(output_file: BinaryIO) -> Iterator[bytes]:
+    try:
+        while chunk := output_file.read(1024 * 1024):
+            yield chunk
+    finally:
+        output_file.close()
+
+
+@app.post("/api/cards/grid")
+async def create_server_card_grid(
+    payload: CardGridRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if len(set(payload.card_ids)) != len(payload.card_ids):
+        raise HTTPException(status_code=422, detail="Selected card IDs must be unique.")
+
+    selected_group = await get_owned_card_group(
+        db,
+        current_user.id,
+        str(payload.group_id) if payload.group_id is not None else None,
+    )
+    cards_by_id = {}
+    for batch_start in range(0, len(payload.card_ids), 500):
+        batch_ids = payload.card_ids[batch_start:batch_start + 500]
+        result = await db.execute(
+            select(Card).where(
+                Card.owner_id == current_user.id,
+                Card.id.in_(batch_ids),
+            )
+        )
+        cards_by_id.update((card.id, card) for card in result.scalars().all())
+
+    if len(cards_by_id) != len(payload.card_ids):
+        raise HTTPException(status_code=404, detail="One or more selected cards were not found.")
+
+    cards = [cards_by_id[card_id] for card_id in payload.card_ids]
+    if selected_group and any(card.group_id != selected_group.id for card in cards):
+        raise HTTPException(status_code=404, detail="One or more selected cards were not found.")
+
+    grid_cards = [
+        GridCard(
+            name=card.display_name or card.name,
+            quantity=card.quantity if card.quantity is not None else 0,
+            image_path=_resolve_grid_asset_path(card.picture_path),
+            has_image=bool(card.picture_path),
+        )
+        for card in cards
+    ]
+    try:
+        rendered = await run_in_threadpool(
+            create_card_grid,
+            grid_cards,
+            description=(
+                selected_group.description or ""
+                if selected_group
+                else ""
+            ),
+            store_name=current_user.store_name or "",
+            instagram_handle=current_user.instagram_handle or "",
+            x_handle=current_user.x_handle or "",
+            profile_name=current_user.display_name or current_user.username,
+            avatar_path=_resolve_grid_asset_path(current_user.profile_image_path),
+            background_color=selected_group.color if selected_group else None,
+            text_color=(
+                CARD_GROUP_TEXT_COLORS.get(selected_group.color, "#1f2937")
+                if selected_group
+                else None
+            ),
+        )
+    except GridTooLargeError as error:
+        raise HTTPException(status_code=413, detail=str(error)) from error
+
+    output_file = tempfile.TemporaryFile(mode="w+b")
+    output_ready = False
+    try:
+        await run_in_threadpool(
+            rendered.image.save,
+            output_file,
+            format="PNG",
+            compress_level=1,
+        )
+        output_file.seek(0)
+        output_ready = True
+    finally:
+        rendered.image.close()
+        if not output_ready:
+            output_file.close()
+
+    return StreamingResponse(
+        _stream_grid_file(output_file),
+        media_type="image/png",
+        headers={
+            "Content-Disposition": 'attachment; filename="selected-cards-grid.png"',
+            "Cache-Control": "private, no-store",
+            "X-Grid-Columns": str(rendered.columns),
+            "X-Grid-Rows": str(rendered.rows),
+            "X-Grid-Failed-Images": str(rendered.failed_image_count),
+        },
+    )
 
 @app.get("/cards/create", response_class=HTMLResponse)
 async def create_card_page(

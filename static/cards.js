@@ -13,6 +13,8 @@ const selectAllCardsButton = document.getElementById("selectAllCardsButton");
 const selectAllCardsLabel = document.getElementById("selectAllCardsLabel");
 const groupOperationFeedback = document.getElementById("groupOperationFeedback");
 let gridDownloadRunning = false;
+let gridDownloadDots = 0;
+let gridDownloadTimer = null;
 
 const feedbackParams = [
     "group_created",
@@ -63,10 +65,33 @@ function updateSelectionActions() {
     shareButton.disabled = count === 0;
     deleteSelectedButton.hidden = count === 0;
     downloadGridLabel.textContent = gridDownloadRunning
-        ? "Preparing grid..."
+        ? `Preparing grid${".".repeat(gridDownloadDots)}`
         : count
             ? `Download grid (${count})`
             : "Download grid";
+}
+
+function startGridDownloadAnimation(cardCount) {
+    const updateProgress = () => {
+        const dots = ".".repeat(gridDownloadDots);
+        downloadGridLabel.textContent = `Preparing grid${dots}`;
+        setActionStatus(`Preparing a grid of ${cardCount} cards${dots}`, "info");
+    };
+
+    gridDownloadDots = 1;
+    updateProgress();
+    gridDownloadTimer = window.setInterval(() => {
+        gridDownloadDots = (gridDownloadDots + 1) % 4;
+        updateProgress();
+    }, 500);
+}
+
+function stopGridDownloadAnimation() {
+    if (gridDownloadTimer !== null) {
+        window.clearInterval(gridDownloadTimer);
+        gridDownloadTimer = null;
+    }
+    gridDownloadDots = 0;
 }
 
 function setActionStatus(message, type) {
@@ -576,6 +601,32 @@ function createGridCanvas(cardCount, header, avatar) {
     };
 }
 
+function downloadGridBlob(blob, filename = "selected-cards-grid.png", showFallback = false) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    if (showFallback) {
+        const fallbackLink = document.createElement("a");
+        fallbackLink.href = url;
+        fallbackLink.download = filename;
+        fallbackLink.className = "alert-link ms-2";
+        fallbackLink.textContent = "Download grid";
+        fallbackLink.addEventListener(
+            "click",
+            () => window.setTimeout(() => URL.revokeObjectURL(url), 60_000),
+            { once: true }
+        );
+        actionStatus.append(" ", fallbackLink);
+        window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    } else {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+}
+
 function downloadCanvas(canvas) {
     return new Promise((resolve, reject) => {
         canvas.toBlob((blob) => {
@@ -584,17 +635,53 @@ function downloadCanvas(canvas) {
                 return;
             }
 
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = "selected-cards-grid.png";
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            downloadGridBlob(blob);
             resolve();
         }, "image/png");
     });
+}
+
+async function downloadServerGrid(selected) {
+    const response = await fetch("/api/cards/grid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            card_ids: selected.map((element) => Number(element.dataset.id)),
+            group_id: downloadGridButton.dataset.gridGroupId
+                ? Number(downloadGridButton.dataset.gridGroupId)
+                : null
+        })
+    });
+    if (!response.ok) {
+        let errorMessage = `Backend grid generation failed (${response.status}).`;
+        try {
+            const errorPayload = await response.json();
+            if (typeof errorPayload.detail === "string") {
+                errorMessage = errorPayload.detail;
+            } else if (Array.isArray(errorPayload.detail)) {
+                errorMessage = errorPayload.detail
+                    .map((issue) => issue.msg)
+                    .filter(Boolean)
+                    .join(" ");
+            }
+        } catch (error) {
+            console.warn("Unable to read the backend grid error response.", error);
+        }
+        throw new Error(errorMessage);
+    }
+
+    if (!response.headers.get("content-type")?.startsWith("image/png")) {
+        throw new Error("The backend returned an unexpected grid format.");
+    }
+
+    const blob = await response.blob();
+    if (!blob.size) throw new Error("The backend returned an empty grid image.");
+    return {
+        blob,
+        columns: Number(response.headers.get("X-Grid-Columns")),
+        rows: Number(response.headers.get("X-Grid-Rows")),
+        failedImageCount: Number(response.headers.get("X-Grid-Failed-Images")) || 0
+    };
 }
 
 async function downloadSelectedGrid() {
@@ -603,7 +690,7 @@ async function downloadSelectedGrid() {
 
     gridDownloadRunning = true;
     updateSelectionActions();
-    setActionStatus(`Preparing a grid of ${selected.length} cards...`, "info");
+    startGridDownloadAnimation(selected.length);
 
     let avatar = null;
     try {
@@ -613,6 +700,23 @@ async function downloadSelectedGrid() {
             imageSource: element.dataset.gridImage,
             imageElement: element.querySelector("img")
         }));
+        if (cards.length > 10_000) {
+            throw new Error("Grid generation supports at most 10,000 cards.");
+        }
+        if (cards.length > 25) {
+            const result = await downloadServerGrid(selected);
+            setActionStatus(
+                `Backend grid ready (${result.rows} x ${result.columns}) for ${cards.length} cards.`
+                    + " If download does not start, use the link."
+                    + (result.failedImageCount
+                        ? ` ${result.failedImageCount} card image${result.failedImageCount === 1 ? "" : "s"} could not be loaded.`
+                        : ""),
+                result.failedImageCount ? "warning" : "success"
+            );
+            downloadGridBlob(result.blob, "selected-cards-grid.png", true);
+            return;
+        }
+
         const header = {
             description: downloadGridButton.dataset.gridDescription || "",
             storeName: downloadGridButton.dataset.gridStoreName || "",
@@ -664,6 +768,7 @@ async function downloadSelectedGrid() {
         setActionStatus(error.message, "danger");
     } finally {
         releaseGridImage(avatar);
+        stopGridDownloadAnimation();
         gridDownloadRunning = false;
         updateSelectionActions();
     }

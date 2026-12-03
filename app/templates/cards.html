@@ -395,6 +395,7 @@
                     data-grid-background-color="{{ selected_group.color if selected_group else '' }}"
                     data-grid-text-color="{{ group_color_text[selected_group.color] if selected_group else '' }}"
                     data-grid-description="{{ selected_group.description if selected_group and selected_group.description else '' }}"
+                    data-grid-group-id="{{ selected_group.id if selected_group else '' }}"
                     data-grid-store-name="{{ user.store_name or '' }}"
                     data-grid-instagram="{{ user.instagram_handle or '' }}"
                     data-grid-x="{{ user.x_handle or '' }}"
