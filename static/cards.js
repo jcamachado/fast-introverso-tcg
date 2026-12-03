@@ -372,9 +372,11 @@ function drawGridCard(context, card, index, layout) {
     const y =
         layout.headerHeight + layout.gap
         + Math.floor(index / layout.columns) * (layout.cellHeight + layout.gap);
+    const isZeroQuantity = card.quantity === 0;
+    context.save();
+    if (isZeroQuantity) context.globalAlpha = 0.3;
     context.fillStyle = layout.groupColor || "#f4f6fb";
     context.fillRect(x, y, layout.cellWidth, layout.cellHeight);
-
     if (card.image) {
         const { width: imageWidth, height: imageHeight } = getGridImageDimensions(card.image);
         const scale = Math.min(
@@ -402,28 +404,6 @@ function drawGridCard(context, card, index, layout) {
             layout.groupTextColor || "#6c7484"
         );
     }
-
-    const portraitSize = Math.min(
-        52,
-        layout.cellWidth - 2 * layout.cardBorderWidth - 8,
-        layout.cellHeight - 2 * layout.cardBorderWidth - 8
-    );
-    const portraitInset = Math.min(
-        8,
-        Math.floor((layout.cellWidth - 2 * layout.cardBorderWidth - portraitSize) / 2)
-    );
-    context.save();
-    context.globalAlpha = 0.3;
-    drawGlassAvatar(
-        context,
-        layout.avatar,
-        layout.profileInitial,
-        x + layout.cellWidth - layout.cardBorderWidth - portraitSize - portraitInset,
-        y + layout.cellHeight - layout.cardBorderWidth - portraitSize - portraitInset,
-        portraitSize
-    );
-    context.restore();
-
     drawWoodFrame(
         context,
         x,
@@ -432,6 +412,67 @@ function drawGridCard(context, card, index, layout) {
         layout.cellHeight,
         layout.cardBorderWidth
     );
+    context.restore();
+
+    if (isZeroQuantity) {
+        const zeroQuantityWatermarkSize = layout.cellHeight * 0.4;
+        context.save();
+        context.globalAlpha = 0.5;
+        drawGlassAvatar(
+            context,
+            layout.avatar,
+            layout.profileInitial,
+            x + (layout.cellWidth - zeroQuantityWatermarkSize) / 2,
+            y + (layout.cellHeight - zeroQuantityWatermarkSize) / 2,
+            zeroQuantityWatermarkSize
+        );
+        context.restore();
+    } else {
+        const portraitSize = Math.min(
+            52,
+            layout.cellWidth - 2 * layout.cardBorderWidth - 8,
+            layout.cellHeight - 2 * layout.cardBorderWidth - 8
+        );
+        const portraitInset = Math.min(
+            8,
+            Math.floor((layout.cellWidth - 2 * layout.cardBorderWidth - portraitSize) / 2)
+        );
+        const watermarkX =
+            x + layout.cellWidth - layout.cardBorderWidth - portraitSize - portraitInset;
+        const watermarkY = y + layout.cardBorderWidth + portraitInset;
+        context.save();
+        context.globalAlpha = 0.3;
+        drawGlassAvatar(
+            context,
+            layout.avatar,
+            layout.profileInitial,
+            watermarkX,
+            watermarkY,
+            portraitSize
+        );
+        context.restore();
+
+        if (card.quantity > 1) {
+            context.save();
+            context.font = `bold ${Math.round(portraitSize * 0.68)}px Arial, Helvetica, sans-serif`;
+            context.textAlign = "center";
+            context.textBaseline = "top";
+            context.lineWidth = 3;
+            context.strokeStyle = "#ffffff";
+            context.strokeText(
+                `x${card.quantity}`,
+                watermarkX + portraitSize / 2,
+                watermarkY + portraitSize + 2
+            );
+            context.fillStyle = "#dc2626";
+            context.fillText(
+                `x${card.quantity}`,
+                watermarkX + portraitSize / 2,
+                watermarkY + portraitSize + 2
+            );
+            context.restore();
+        }
+    }
 }
 
 function createGridCanvas(cardCount, header, avatar) {
@@ -568,6 +609,7 @@ async function downloadSelectedGrid() {
     try {
         const cards = selected.map((element) => ({
             name: element.dataset.cardName,
+            quantity: Number(element.dataset.cardQuantity),
             imageSource: element.dataset.gridImage,
             imageElement: element.querySelector("img")
         }));
@@ -593,7 +635,7 @@ async function downloadSelectedGrid() {
                 const image = await loadGridImage(card.imageSource, card.imageElement);
                 if (card.imageSource && !image) failedImageCount += 1;
                 try {
-                    drawCard({ name: card.name, image }, index);
+                    drawCard({ name: card.name, image, quantity: card.quantity }, index);
                 } finally {
                     releaseGridImage(image);
                 }

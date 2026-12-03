@@ -7,7 +7,7 @@ from app.models import Card
 
 
 class CardQuantityUpdate(BaseModel):
-    quantity: int = Field(ge=1)
+    quantity: int = Field(ge=0)
 
 
 class CardValueUpdate(BaseModel):

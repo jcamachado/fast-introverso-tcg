@@ -17,9 +17,12 @@ from app.card_updates import (
 class CardUpdateTests(unittest.TestCase):
     def test_update_payloads_reject_invalid_values(self):
         with self.assertRaises(ValidationError):
-            CardQuantityUpdate(quantity=0)
+            CardQuantityUpdate(quantity=-1)
         with self.assertRaises(ValidationError):
             CardValueUpdate(value=-0.01)
+
+    def test_quantity_zero_is_valid(self):
+        self.assertEqual(CardQuantityUpdate(quantity=0).quantity, 0)
 
     def test_quantity_update_is_persisted_for_the_owner(self):
         card = SimpleNamespace(quantity=1)
@@ -36,12 +39,12 @@ class CardUpdateTests(unittest.TestCase):
                 db,
                 12,
                 user.id,
-                CardQuantityUpdate(quantity=3).quantity,
+                CardQuantityUpdate(quantity=0).quantity,
             )
         )
 
-        self.assertEqual(result, {"quantity": 3})
-        self.assertEqual(card.quantity, 3)
+        self.assertEqual(result, {"quantity": 0})
+        self.assertEqual(card.quantity, 0)
         db.commit.assert_awaited_once()
 
     def test_value_update_is_persisted(self):

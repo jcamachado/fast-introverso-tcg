@@ -51,14 +51,14 @@ document.querySelectorAll(".card-item").forEach((card) => {
     function updateQuantityButtons() {
         quantityButtons.forEach((button) => {
             button.disabled = quantitySaving
-                || (button.dataset.quantityStep === "-1" && Number(quantity.textContent) <= 1);
+                || (button.dataset.quantityStep === "-1" && Number(quantity.textContent) <= 0);
         });
     }
 
     async function changeQuantity(step) {
         if (quantitySaving) return;
         const nextQuantity = Number(quantity.textContent) + step;
-        if (nextQuantity < 1) return;
+        if (nextQuantity < 0) return;
 
         quantitySaving = true;
         updateQuantityButtons();

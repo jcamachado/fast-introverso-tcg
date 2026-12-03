@@ -610,6 +610,7 @@
             class="card-item"
             data-id="{{ card.id }}"
             data-card-name="{{ card.display_name or card.name }}"
+            data-card-quantity="{{ card.quantity }}"
             data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
         >
             <div class="card-top-actions">
