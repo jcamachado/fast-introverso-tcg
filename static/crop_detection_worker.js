@@ -118,19 +118,86 @@ self.onmessage = async function (event) {
             0,
             cv.INTER_AREA
         );
+        const scaleX = mat.cols / resized.cols;
+        const scaleY = mat.rows / resized.rows;
 
         const gray = new cv.Mat();
         const blurred = new cv.Mat();
+        const sobelX16 = new cv.Mat();
+        const sobelY16 = new cv.Mat();
+        const sobelX = new cv.Mat();
+        const sobelY = new cv.Mat();
+        const sobelEdges = new cv.Mat();
+        const sobelMask = new cv.Mat();
         const edges = new cv.Mat();
         const edgesWide = new cv.Mat();
+        const combinedImage = new cv.Mat();
+        const combinedEdges = new cv.Mat();
+        const combinedEdgesWide = new cv.Mat();
         cv.cvtColor(resized, gray, cv.COLOR_RGBA2GRAY);
+        // Smooth a working copy before Sobel so texture noise is less dominant.
         cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
+        cv.Sobel(
+            blurred,
+            sobelX16,
+            cv.CV_16S,
+            1,
+            0,
+            3,
+            1,
+            0,
+            cv.BORDER_DEFAULT
+        );
+        cv.Sobel(
+            blurred,
+            sobelY16,
+            cv.CV_16S,
+            0,
+            1,
+            3,
+            1,
+            0,
+            cv.BORDER_DEFAULT
+        );
+        cv.convertScaleAbs(sobelX16, sobelX);
+        cv.convertScaleAbs(sobelY16, sobelY);
+        cv.addWeighted(sobelX, 0.5, sobelY, 0.5, 0, sobelEdges);
+        // Step 2: threshold the standalone Sobel magnitude into edge contours.
+        cv.threshold(
+            sobelEdges,
+            sobelMask,
+            0,
+            255,
+            cv.THRESH_BINARY | cv.THRESH_OTSU
+        );
+
+        // Step 1: Canny directly on the smoothed original.
         cv.Canny(blurred, edges, 30, 90);
         cv.Canny(blurred, edgesWide, 70, 180);
         cv.bitwise_or(edges, edgesWide, edges);
 
+        // Step 3: combine original, Sobel, and Canny responses before Canny.
+        cv.addWeighted(gray, 0.7, sobelEdges, 0.7, 0, combinedImage);
+        cv.addWeighted(combinedImage, 1, edges, 0.5, 0, combinedImage);
+        cv.Canny(combinedImage, combinedEdges, 30, 90);
+        cv.Canny(combinedImage, combinedEdgesWide, 70, 180);
+        cv.bitwise_or(combinedEdges, combinedEdgesWide, combinedEdges);
+
+        sobelX16.delete();
+        sobelY16.delete();
+        sobelX.delete();
+        sobelY.delete();
+        sobelEdges.delete();
+
         const kernel = cv.getStructuringElement(cv.MORPH_RECT, new cv.Size(3, 3));
         cv.morphologyEx(edges, edges, cv.MORPH_CLOSE, kernel);
+        cv.morphologyEx(sobelMask, sobelMask, cv.MORPH_CLOSE, kernel);
+        cv.morphologyEx(
+            combinedEdges,
+            combinedEdges,
+            cv.MORPH_CLOSE,
+            kernel
+        );
         const targetAspect = 63.5 / 88.9;
 
         function findCandidateQuads(edgeMask) {
@@ -170,8 +237,8 @@ self.onmessage = async function (event) {
                         for (let j = 0; j < 4; j++) {
                             const point = approximation.intPtr(j, 0);
                             points.push({
-                                x: point[0] / scale,
-                                y: point[1] / scale
+                                x: point[0] * scaleX,
+                                y: point[1] * scaleY
                             });
                         }
 
@@ -204,15 +271,24 @@ self.onmessage = async function (event) {
             };
         }
 
-        const baselineResult = findCandidateQuads(edges);
-        let detectionResult = baselineResult;
+        const detectionSteps = [
+            { label: "Canny", result: findCandidateQuads(edges) },
+            { label: "Sobel", result: findCandidateQuads(sobelMask) },
+            { label: "Combined", result: findCandidateQuads(combinedEdges) }
+        ];
+        let detectionResult = detectionSteps
+            .filter((step) => step.result.bestQuad)
+            .sort((left, right) =>
+                right.result.bestArea - left.result.bestArea
+            )[0]?.result || { bestQuad: null, bestArea: 0 };
+        let guidedResult = null;
         let claheGray = null;
         let enhancedMask = null;
         let clahePixels = null;
         let maskPixels = null;
         const guided = input.action === "guided-detect";
         const settings = input.settings || {};
-        if (guided || !baselineResult.bestQuad) {
+        if (guided || !detectionResult.bestQuad) {
             const clipLimit = Math.max(
                 2,
                 Math.min(4, Number(settings.clipLimit) || 2)
@@ -312,8 +388,8 @@ self.onmessage = async function (event) {
                 enhancedEdges = combined;
             }
 
-            const combinedEdges = new cv.Mat();
-            cv.bitwise_or(edges, enhancedEdges, combinedEdges);
+            const combinedGuidedEdges = new cv.Mat();
+            cv.bitwise_or(edges, enhancedEdges, combinedGuidedEdges);
             if (enhancedEdges !== adaptive) enhancedEdges.delete();
             if (sobelX16) sobelX16.delete();
             if (sobelY16) sobelY16.delete();
@@ -332,8 +408,8 @@ self.onmessage = async function (event) {
                         new cv.Size(1, 15)
                     );
                 cv.dilate(
-                    combinedEdges,
-                    combinedEdges,
+                    combinedGuidedEdges,
+                    combinedGuidedEdges,
                     directionalKernel
                 );
                 directionalKernel.delete();
@@ -344,16 +420,22 @@ self.onmessage = async function (event) {
             );
             enhancedMask = new cv.Mat();
             cv.morphologyEx(
-                combinedEdges,
+                combinedGuidedEdges,
                 enhancedMask,
                 cv.MORPH_CLOSE,
                 closeKernel
             );
             closeKernel.delete();
-            combinedEdges.delete();
-            const enhancedResult = findCandidateQuads(enhancedMask);
-            if (enhancedResult.bestQuad || !baselineResult.bestQuad) {
-                detectionResult = enhancedResult;
+            combinedGuidedEdges.delete();
+            guidedResult = findCandidateQuads(enhancedMask);
+            if (
+                guidedResult.bestQuad &&
+                (
+                    !detectionResult.bestQuad ||
+                    guidedResult.bestArea > detectionResult.bestArea
+                )
+            ) {
+                detectionResult = guidedResult;
             }
 
             if (guided) {
@@ -368,15 +450,41 @@ self.onmessage = async function (event) {
             }
         }
 
-        const bestQuad = detectionResult.bestQuad;
-        const bestArea = detectionResult.bestArea;
-        const nearbyQuads = detectionResult.nearbyQuads;
-        const allQuads = detectionResult.allQuads;
+        const successfulSteps = detectionSteps.filter(
+            (step) => step.result.bestQuad
+        );
+        if (guidedResult && guidedResult.bestQuad) {
+            successfulSteps.push({
+                label: guided ? "Guided" : "Adaptive",
+                result: guidedResult
+            });
+        } else if (!successfulSteps.length && detectionResult.bestQuad) {
+            successfulSteps.push({
+                label: "Adaptive",
+                result: detectionResult
+            });
+        }
+        successfulSteps.sort(
+            (left, right) => right.result.bestArea - left.result.bestArea
+        );
+        const bestStep = successfulSteps[0] || null;
+        const bestQuad = bestStep ? bestStep.result.bestQuad : null;
+        const bestArea = bestStep ? bestStep.result.bestArea : 0;
+        const nearbyQuads = bestStep
+            ? bestStep.result.nearbyQuads
+            : [];
+        const allQuads = bestStep ? bestStep.result.allQuads : [];
+        const candidates = successfulSteps.map(
+            (step) => step.result.bestQuad
+        );
+        const candidateLabels = successfulSteps.map((step) => step.label);
+        const candidateKeys = new Set(
+            candidates.map((quad) => quad.map((point) =>
+                `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
+            ).join("|"))
+        );
 
-        const candidates = bestQuad ? [bestQuad] : [];
-        const candidateKeys = new Set();
-
-        function addCandidate(quad) {
+        function addCandidate(quad, label) {
             if (!quad || candidates.length >= 3) return;
             const validAgainstExisting = candidates.every((candidate) => {
                 if (!candidate) return false;
@@ -407,13 +515,10 @@ self.onmessage = async function (event) {
             if (candidateKeys.has(key)) return;
             candidateKeys.add(key);
             candidates.push(quad);
+            candidateLabels.push(label);
         }
 
-        if (bestQuad) {
-            candidateKeys.add(bestQuad.map((point) =>
-                `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
-            ).join("|"));
-
+        if (bestQuad && successfulSteps.length === 1) {
             const centerX = mat.cols / 2;
             const centerY = mat.rows / 2;
             const centerOutward = allQuads
@@ -445,13 +550,13 @@ self.onmessage = async function (event) {
                         0
                     ) / 4;
                     return aCenter - bCenter;
-                })[0];
+            })[0];
 
             if (centerOutward[0]) {
-                addCandidate(centerOutward[0].quad);
+                addCandidate(centerOutward[0].quad, "Other contour");
             }
             if (randomStart) {
-                addCandidate(randomStart.quad);
+                addCandidate(randomStart.quad, "Other contour");
             }
 
             nearbyQuads
@@ -460,10 +565,10 @@ self.onmessage = async function (event) {
                     item.area < bestArea * 1.25
                 )
                 .sort((a, b) => a.area - b.area)
-                .forEach((item) => addCandidate(item.quad));
+                .forEach((item) => addCandidate(item.quad, "Nearby border"));
 
-            [1.03, 1.06, 1.09].forEach((factor) => {
-                addCandidate(expandQuad(bestQuad, factor));
+            [1.03, 1.06, 1.09].forEach((factor, index) => {
+                addCandidate(expandQuad(bestQuad, factor), `Expanded ${index + 1}`);
             });
         }
 
@@ -473,15 +578,20 @@ self.onmessage = async function (event) {
         resized.delete();
         gray.delete();
         blurred.delete();
+        sobelMask.delete();
         edges.delete();
         edgesWide.delete();
+        combinedImage.delete();
+        combinedEdges.delete();
+        combinedEdgesWide.delete();
         kernel.delete();
         if (claheGray) claheGray.delete();
         if (enhancedMask) enhancedMask.delete();
 
         const response = {
             quad: bestQuad,
-            candidates: candidates
+            candidates: candidates,
+            candidateLabels: candidateLabels
         };
         if (guided) {
             response.previewWidth = previewWidth;

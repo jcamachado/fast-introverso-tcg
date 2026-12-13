@@ -65,6 +65,7 @@
     let rotationDegrees = 0;
     let detectedQuad = null;
     let detectedCandidates = [];
+    let detectedCandidateLabels = [];
     let selectedCandidateIndex = 0;
     let croppedBlob = null;
     let detectionRequestId = 0;
@@ -402,8 +403,10 @@
             rotationDegrees: 0,
             detectedQuad: null,
             detectedCandidates: [],
+            detectedCandidateLabels: [],
             autoDetectedQuad: null,
             autoDetectedCandidates: [],
+            autoDetectedCandidateLabels: [],
             cropMode: null,
             selectedCandidateIndex: 0,
             manualToolsVisible: false,
@@ -489,7 +492,8 @@
             quad,
             candidates,
             resetWorker = false,
-            detectionCanvas = null
+            detectionCanvas = null,
+            candidateLabels = []
         ) {
             if (completed) return;
             completed = true;
@@ -501,16 +505,19 @@
                 }
             }
             if (quad) {
+                if (!candidates.length) candidates = [quad];
+                const labels = candidateLabels.length === candidates.length
+                    ? candidateLabels.slice()
+                    : candidates.map((_, index) => `Crop ${index + 1}`);
                 item.autoDetectedQuad = quad.map((point) => ({ ...point }));
                 item.autoDetectedCandidates = candidates.map((candidate) =>
                     candidate.map((point) => ({ ...point }))
                 );
-                if (!item.autoDetectedCandidates.length) {
-                    item.autoDetectedCandidates = [item.autoDetectedQuad];
-                }
+                item.autoDetectedCandidateLabels = labels.slice();
                 if (item.cropMode === null) item.cropMode = "auto";
             } else if (item.cropMode === null) {
                 item.cropMode = "none";
+                item.autoDetectedCandidateLabels = [];
             }
             if (
                 quad &&
@@ -522,10 +529,11 @@
                 item.detectedCandidates = candidates.map((candidate) =>
                     candidate.map((point) => ({ ...point }))
                 );
-                if (!item.detectedCandidates.length) {
-                    item.detectedCandidates = [item.detectedQuad];
-                }
+                item.detectedCandidateLabels =
+                    item.autoDetectedCandidateLabels.slice();
                 item.selectedCandidateIndex = 0;
+            } else if (!quad) {
+                item.detectedCandidateLabels = [];
             }
             item.detectionStatus = quad ? "detected" : "not-detected";
             item.stateText = quad ? "Card outline detected" : "Card outline not detected";
@@ -628,7 +636,8 @@
                         event.data.quad || null,
                         event.data.candidates || [],
                         !!event.data.error,
-                        canvas
+                        canvas,
+                        event.data.candidateLabels || []
                     );
                 };
                 worker.onerror = function (event) {
@@ -662,6 +671,7 @@
         activeItem.detectedCandidates = detectedCandidates.map((quad) =>
             quad.map((point) => ({ ...point }))
         );
+        activeItem.detectedCandidateLabels = detectedCandidateLabels.slice();
         activeItem.selectedCandidateIndex = selectedCandidateIndex;
         activeItem.manualToolsVisible = manualToolsVisible;
         activeItem.manualAdjustmentActive = manualAdjustmentActive;
@@ -938,6 +948,9 @@
         detectedCandidates = item.detectedCandidates.map((quad) =>
             quad.map((point) => ({ ...point }))
         );
+        detectedCandidateLabels = item.detectedCandidateLabels.length
+            ? item.detectedCandidateLabels.slice()
+            : detectedCandidates.map((_, index) => `Crop ${index + 1}`);
         selectedCandidateIndex = Math.min(
             item.selectedCandidateIndex,
             Math.max(0, detectedCandidates.length - 1)
@@ -1010,6 +1023,9 @@
         detectedCandidates = item.detectedCandidates.map((quad) =>
             quad.map((point) => ({ ...point }))
         );
+        detectedCandidateLabels = item.detectedCandidateLabels.length
+            ? item.detectedCandidateLabels.slice()
+            : detectedCandidates.map((_, index) => `Crop ${index + 1}`);
         selectedCandidateIndex = Math.min(
             item.selectedCandidateIndex,
             detectedCandidates.length - 1
@@ -1071,6 +1087,7 @@
         rotationDegrees = 0;
         detectedQuad = null;
         detectedCandidates = [];
+        detectedCandidateLabels = [];
         selectedCandidateIndex = 0;
         croppedBlob = null;
         manualAdjustmentActive = false;
@@ -1149,6 +1166,9 @@
         item.detectedCandidates = item.autoDetectedCandidates.map((candidate) =>
             candidate.map((point) => ({ ...point }))
         );
+        item.detectedCandidateLabels = item.autoDetectedCandidateLabels.length
+            ? item.autoDetectedCandidateLabels.slice()
+            : item.detectedCandidates.map((_, index) => `Crop ${index + 1}`);
         item.selectedCandidateIndex = 0;
         item.manualToolsVisible = false;
         item.manualAdjustmentActive = false;
@@ -1164,6 +1184,7 @@
             detectedCandidates = item.detectedCandidates.map((candidate) =>
                 candidate.map((point) => ({ ...point }))
             );
+            detectedCandidateLabels = item.detectedCandidateLabels.slice();
             selectedCandidateIndex = 0;
             croppedBlob = null;
             manualToolsVisible = false;
@@ -1409,6 +1430,7 @@
     function toggleCornerAdjustment() {
         if (!manualAdjustmentActive && !detectedCandidates.length) {
             detectedCandidates = [createDefaultQuad()];
+            detectedCandidateLabels = ["Manual"];
             selectedCandidateIndex = 0;
             detectedQuad = detectedCandidates[0];
             confirmButton.disabled = false;
@@ -1608,8 +1630,14 @@
         drawDetectedCandidates(detectedCandidates);
     }
 
-    function renderCandidatePreviews(candidates) {
+    function renderCandidatePreviews(
+        candidates,
+        labels = detectedCandidateLabels
+    ) {
         detectedCandidates = candidates;
+        detectedCandidateLabels = labels.length === candidates.length
+            ? labels.slice()
+            : candidates.map((_, index) => `Crop ${index + 1}`);
         selectedCandidateIndex = 0;
         previewOptions.replaceChildren();
 
@@ -1638,7 +1666,7 @@
             label.append(
                 radio,
                 colorBall,
-                document.createTextNode(`Crop ${index + 1}`)
+                document.createTextNode(detectedCandidateLabels[index])
             );
 
             option.append(canvas, label);
@@ -1708,11 +1736,13 @@
         overlayCanvas.classList.remove("adjustable");
         detectedQuad = null;
         detectedCandidates = [];
+        detectedCandidateLabels = [];
         selectedCandidateIndex = 0;
         croppedBlob = null;
         if (activeItem) {
             activeItem.autoDetectedQuad = null;
             activeItem.autoDetectedCandidates = [];
+            activeItem.autoDetectedCandidateLabels = [];
             activeItem.croppedBlob = null;
             activeItem.suggestedCropBlob = null;
             activeItem.cropConfirmed = false;
@@ -1753,6 +1783,8 @@
             if (!event.data.quad) {
                 activeItem.autoDetectedQuad = null;
                 activeItem.autoDetectedCandidates = [];
+                activeItem.autoDetectedCandidateLabels = [];
+                activeItem.detectedCandidateLabels = [];
                 clearOverlay();
                 confirmButton.disabled = true;
                 adjustCornersButton.textContent = "Manual adjustment";
@@ -1773,12 +1805,20 @@
             ).map((candidate) =>
                 candidate.map((point) => ({ ...point }))
             );
+            activeItem.autoDetectedCandidateLabels =
+                event.data.candidateLabels?.length ===
+                activeItem.autoDetectedCandidates.length
+                    ? event.data.candidateLabels.slice()
+                    : activeItem.autoDetectedCandidates.map(
+                        (_, index) => `Crop ${index + 1}`
+                    );
+            activeItem.detectedCandidateLabels =
+                activeItem.autoDetectedCandidateLabels.slice();
             confirmButton.disabled = false;
             adjustCornersButton.textContent = "Manual adjustment";
             renderCandidatePreviews(
-                event.data.candidates && event.data.candidates.length
-                    ? event.data.candidates
-                    : [event.data.quad]
+                activeItem.autoDetectedCandidates,
+                activeItem.autoDetectedCandidateLabels
             );
             drawDetectedCandidates(detectedCandidates);
             activeItem.stateText = "Ready to crop";
@@ -1880,6 +1920,10 @@
                 : quad
                     ? [quad]
                     : [];
+            const candidateLabels = response.candidateLabels?.length ===
+                candidates.length
+                ? response.candidateLabels.slice()
+                : candidates.map((_, index) => `Crop ${index + 1}`);
             item.guidedResult = {
                 width: response.previewWidth,
                 height: response.previewHeight,
@@ -1900,13 +1944,18 @@
                 item.autoDetectedCandidates = candidates.map((candidate) =>
                     candidate.map((point) => ({ ...point }))
                 );
+                item.autoDetectedCandidateLabels = candidateLabels.slice();
                 if (item.cropMode === null) item.cropMode = "auto";
                 item.detectedQuad = quad.map((point) => ({ ...point }));
                 item.detectedCandidates = candidates.map((candidate) =>
                     candidate.map((point) => ({ ...point }))
                 );
+                item.detectedCandidateLabels = candidateLabels.slice();
                 item.selectedCandidateIndex = 0;
                 item.manualEdited = false;
+            } else {
+                item.autoDetectedCandidateLabels = [];
+                item.detectedCandidateLabels = [];
             }
             updateImageItem(item);
 
@@ -1917,9 +1966,13 @@
                 detectedCandidates = item.detectedCandidates.map((candidate) =>
                     candidate.map((point) => ({ ...point }))
                 );
+                detectedCandidateLabels = item.detectedCandidateLabels.slice();
                 selectedCandidateIndex = 0;
                 detectedQuad = detectedCandidates[0];
-                renderCandidatePreviews(detectedCandidates);
+                renderCandidatePreviews(
+                    detectedCandidates,
+                    detectedCandidateLabels
+                );
                 croppedBlob = null;
                 item.croppedBlob = null;
                 item.suggestedCropBlob = null;
