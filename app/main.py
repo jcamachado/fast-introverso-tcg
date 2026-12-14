@@ -2218,7 +2218,8 @@ async def edit_card(
     card.variant = clean_optional_form_text(variant)
     card.card_set = card_set
     card.number = clean_optional_form_text(number_in_set) or clean_optional_form_text(number)
-    card.collection_number = clean_optional_form_text(collection_number)
+    if collection_number is not None:
+        card.collection_number = clean_optional_form_text(collection_number)
     card.quantity = quantity
     card.value = card_value
 

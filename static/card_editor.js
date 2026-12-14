@@ -45,6 +45,8 @@
     function initializeSetAutocomplete(root) {
         const setNameInput = root.querySelector("#set-name");
         const setCodeInput = root.querySelector("#set-code");
+        const setTotalInput = root.querySelector("#total-number");
+        const releaseYearInput = root.querySelector("#release-year");
         const setNameOptions = Array.from(
             root.querySelectorAll("#card-set-name-options option")
         );
@@ -53,8 +55,46 @@
         );
         if (!setNameInput || !setCodeInput) return;
 
-        let autoFilledSetName = null;
-        let autoFilledSetCode = null;
+        let autoFilledValues = null;
+
+        function setCatalogValues(option, source) {
+            if (source === "name") {
+                setCodeInput.value = option.dataset.setCode || "";
+            } else {
+                setNameInput.value = option.dataset.setName || "";
+            }
+            if (setTotalInput) {
+                setTotalInput.value = option.dataset.displayTotal || "";
+            }
+            if (releaseYearInput) {
+                releaseYearInput.value = option.dataset.releaseYear || "";
+            }
+            autoFilledValues = {
+                name: setNameInput.value,
+                code: setCodeInput.value,
+                total: setTotalInput?.value || "",
+                releaseYear: releaseYearInput?.value || ""
+            };
+        }
+
+        function clearPreviousAutofill() {
+            if (!autoFilledValues) return;
+            if (setCodeInput.value === autoFilledValues.code) setCodeInput.value = "";
+            if (
+                setTotalInput
+                && setTotalInput.value === autoFilledValues.total
+            ) {
+                setTotalInput.value = "";
+            }
+            if (
+                releaseYearInput
+                && releaseYearInput.value === autoFilledValues.releaseYear
+            ) {
+                releaseYearInput.value = "";
+            }
+            if (setNameInput.value === autoFilledValues.name) setNameInput.value = "";
+            autoFilledValues = null;
+        }
 
         function syncCodeFromName() {
             const name = normalizeSetValue(setNameInput.value);
@@ -62,17 +102,12 @@
                 (candidate) => normalizeSetValue(candidate.value) === name
             );
             if (option) {
-                setCodeInput.value = option.dataset.setCode || "";
-                autoFilledSetName = setNameInput.value;
-                autoFilledSetCode = setCodeInput.value;
+                setCatalogValues(option, "name");
             } else if (
-                autoFilledSetName !== null
-                && name !== normalizeSetValue(autoFilledSetName)
-                && setCodeInput.value === autoFilledSetCode
+                autoFilledValues
+                && name !== normalizeSetValue(autoFilledValues.name)
             ) {
-                setCodeInput.value = "";
-                autoFilledSetName = null;
-                autoFilledSetCode = null;
+                clearPreviousAutofill();
             }
         }
 
@@ -86,17 +121,12 @@
                 (candidate) => normalizeSetValue(candidate.dataset.setName) === currentName
             ) || matchingOptions[0];
             if (option) {
-                setNameInput.value = option.dataset.setName || "";
-                autoFilledSetCode = setCodeInput.value;
-                autoFilledSetName = setNameInput.value;
+                setCatalogValues(option, "code");
             } else if (
-                autoFilledSetCode !== null
-                && code !== normalizeSetValue(autoFilledSetCode)
-                && setNameInput.value === autoFilledSetName
+                autoFilledValues
+                && code !== normalizeSetValue(autoFilledValues.code)
             ) {
-                setNameInput.value = "";
-                autoFilledSetName = null;
-                autoFilledSetCode = null;
+                clearPreviousAutofill();
             }
         }
 

@@ -3,6 +3,8 @@
     <option
         value="{{ card_set.name }}"
         data-set-code="{{ card_set.ptcgo_code or card_set.code or '' }}"
+        data-display-total="{{ card_set.display_card_total if card_set.display_card_total is not none else '' }}"
+        data-release-year="{{ card_set.release_year if card_set.release_year is not none else '' }}"
     ></option>
     {% endfor %}
 </datalist>
@@ -14,6 +16,8 @@
         value="{{ display_set_code }}"
         label="{{ card_set.name }}"
         data-set-name="{{ card_set.name }}"
+        data-display-total="{{ card_set.display_card_total if card_set.display_card_total is not none else '' }}"
+        data-release-year="{{ card_set.release_year if card_set.release_year is not none else '' }}"
     ></option>
     {% endif %}
     {% endfor %}

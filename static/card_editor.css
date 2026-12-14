@@ -24,6 +24,15 @@
     min-width: 0;
 }
 
+.card-editor-form > .card-editor-name-row,
+.card-editor-form > .card-editor-small-fields,
+.card-editor-form > .card-editor-set-block,
+.card-editor-form > .card-editor-condition-row,
+.card-editor-form > .card-editor-checkboxes {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
 @media (min-width: 768px) {
     .card-editor-form > .card-editor-image-panel {
         grid-column: 1;
@@ -107,9 +116,72 @@
 
 .card-editor-set-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(4rem, 0.45fr) auto;
+    grid-template-columns: minmax(0, 1.25fr) minmax(4rem, 0.65fr) minmax(4.5rem, 0.55fr) auto;
     align-items: end;
     gap: 0.5rem;
+}
+
+.card-editor-small-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 0.55rem 0.65rem;
+}
+
+.card-editor-small-fields > .form-group {
+    min-width: 0;
+}
+
+.card-editor-small-fields .form-control,
+.card-editor-small-fields .form-select {
+    min-height: 2.2rem;
+    padding: 0.35rem 0.5rem;
+}
+
+.card-editor-small-fields label {
+    font-size: 0.84rem;
+}
+
+.card-editor-set-row input,
+.card-editor-condition-row input,
+.card-editor-condition-row select {
+    min-width: 0;
+}
+
+.card-editor-condition-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.7fr);
+    align-items: end;
+    gap: 0.65rem;
+}
+
+.card-editor-condition-row > .form-group {
+    min-width: 0;
+}
+
+.card-editor-group-help {
+    grid-column: 1 / -1;
+}
+
+.card-editor-set-block {
+    display: grid;
+    align-content: start;
+    gap: 0.55rem;
+}
+
+.card-editor-set-release-year {
+    max-width: 14ch;
+}
+
+.card-editor-condition-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.65fr);
+    align-items: end;
+    gap: 0.65rem;
+}
+
+.card-editor-condition-row > .form-group {
+    min-width: 0;
 }
 
 .card-editor-set-language .language-picker-toggle {
@@ -118,7 +190,7 @@
 }
 
 .card-editor-condition {
-    width: 15ch;
+    width: 18ch;
     max-width: 100%;
 }
 
@@ -170,6 +242,11 @@
     color: var(--ink);
 }
 
+.card-editor-form input[readonly] {
+    background: #f1f3f7;
+    color: var(--muted);
+}
+
 .card-editor-form input:not([type="checkbox"]):not([type="file"]):focus,
 .card-editor-form textarea:focus,
 .card-editor-form select:focus {
@@ -214,6 +291,12 @@
     padding: 0.75rem 0 0.25rem;
     border-top: 1px solid var(--border);
     background: var(--surface);
+}
+
+@media (min-width: 768px) {
+    .card-editor-small-fields {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
 }
 
 .field-with-language {

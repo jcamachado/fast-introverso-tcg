@@ -55,44 +55,129 @@
                         >
                     </div>
                 </div>
-                <div class="form-group">
-                    <label for="condition">Condition:</label>
-                    <select id="condition" name="condition" class="form-select card-editor-condition">
-                        <option value="">Select a condition</option>
-                        {% for condition in card_conditions %}
-                        <option value="{{ condition }}" {% if card.condition == condition %}selected{% endif %}>
-                            {{ condition }}
-                        </option>
-                        {% endfor %}
-                    </select>
+                <div class="card-editor-small-fields">
+                    <div class="form-group">
+                        <label for="value">Value (R$):</label>
+                        <input id="value" type="number" name="value" value="{{ card.value or 0 }}" step="0.01" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label for="quantity">Quantity:</label>
+                        <input id="quantity" type="number" name="quantity" value="{{ card.quantity }}" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label for="card-group">Group:</label>
+                        <select id="card-group" name="group_id" class="form-select">
+                            <option value="">No group</option>
+                            {% for group in groups %}
+                            <option value="{{ group.id }}" {% if card.group_id == group.id %}selected{% endif %}>
+                                {{ group.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="rarity">Rarity:</label>
+                        <select id="rarity" name="rarity" class="form-select">
+                            <option value="">Select a rarity</option>
+                            {% if card.rarity and card.rarity not in card_rarities %}
+                            <option value="{{ card.rarity }}" selected>{{ card.rarity }}</option>
+                            {% endif %}
+                            {% for rarity in card_rarities %}
+                            <option value="{{ rarity }}" {% if card.rarity == rarity %}selected{% endif %}>
+                                {{ rarity }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
-                <div class="card-editor-set-row">
-                    <div class="form-group">
-                        <label for="set-name">Set name:</label>
+                <div class="card-editor-set-block">
+                    <div class="card-editor-set-row">
+                        <div class="form-group">
+                            <label for="set-name">Set name:</label>
+                            <input
+                                id="set-name"
+                                type="text"
+                                name="collection_name"
+                                maxlength="100"
+                                value="{{ card.card_set.name if card.card_set else '' }}"
+                                list="card-set-name-options"
+                            >
+                        </div>
+                        <div class="form-group">
+                            <label for="set-code">Set code:</label>
+                            <input
+                                id="set-code"
+                                type="text"
+                                name="set_code"
+                                maxlength="30"
+                                value="{{ (card.card_set.ptcgo_code or card.card_set.code) if card.card_set else '' }}"
+                                list="card-set-code-options"
+                            >
+                        </div>
+                        <div class="form-group">
+                            <label for="total-number">Set card total:</label>
+                            <input
+                                id="total-number"
+                                type="number"
+                                name="total_number"
+                                min="0"
+                                step="1"
+                                value="{{ card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' }}"
+                                readonly
+                            >
+                        </div>
+                        <div class="form-group card-editor-set-language">
+                            <label><span class="visually-hidden">Card language</span>&nbsp;</label>
+                            {% set current_language = card.language or '' %}
+                            {% include "_language_picker.html" %}
+                        </div>
+                    </div>
+                    <div class="form-group card-editor-set-release-year">
+                        <label for="release-year">Release year:</label>
                         <input
-                            id="set-name"
-                            type="text"
-                            name="collection_name"
-                            maxlength="100"
-                            value="{{ card.card_set.name if card.card_set else '' }}"
-                            list="card-set-name-options"
+                            id="release-year"
+                            type="number"
+                            name="release_year"
+                            step="1"
+                            value="{{ card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set else '') }}"
                         >
                     </div>
+                </div>
+                <div class="card-editor-condition-row">
                     <div class="form-group">
-                        <label for="set-code">Set code:</label>
-                        <input
-                            id="set-code"
-                            type="text"
-                            name="set_code"
-                            maxlength="30"
-                            value="{{ (card.card_set.ptcgo_code or card.card_set.code) if card.card_set else '' }}"
-                            list="card-set-code-options"
-                        >
+                        <label for="condition">Condition:</label>
+                        <select id="condition" name="condition" class="form-select card-editor-condition">
+                            <option value="">Select a condition</option>
+                            {% for condition in card_conditions %}
+                            <option value="{{ condition }}" {% if card.condition == condition %}selected{% endif %}>
+                                {{ condition }}
+                            </option>
+                            {% endfor %}
+                        </select>
                     </div>
-                    <div class="form-group card-editor-set-language">
-                        <label><span class="visually-hidden">Card language</span>&nbsp;</label>
-                        {% set current_language = card.language or '' %}
-                        {% include "_language_picker.html" %}
+                    <div class="form-group">
+                        <label for="holo-type">Holo type:</label>
+                        {% set holo_types = ("Foil", "Reverse Foil") %}
+                        <select id="holo-type" name="holo_type" class="form-select">
+                            <option value="">Select a holo type</option>
+                            {% if card.holo_type and card.holo_type not in holo_types %}
+                            <option value="{{ card.holo_type }}" selected>{{ card.holo_type }}</option>
+                            {% endif %}
+                            {% for holo_type in holo_types %}
+                            <option value="{{ holo_type }}" {% if card.holo_type == holo_type %}selected{% endif %}>
+                                {{ holo_type }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="number-in-set">Number in set:</label>
+                        <input
+                            id="number-in-set"
+                            type="text"
+                            name="number_in_set"
+                            value="{{ card.number_in_set or '' }}"
+                        >
                     </div>
                 </div>
                 <div class="form-group">
@@ -109,6 +194,13 @@
                         alt="Current card image"
                     >
                     <p class="form-text">Upload a new image to replace it.</p>
+                    <a
+                        href="/cards/crop_card?card_id={{ card.id }}"
+                        class="btn btn-sm btn-outline-primary mb-2"
+                    >
+                        <i class="bi bi-crop me-1"></i>
+                        Crop Image
+                    </a>
                 {% else %}
                     <p class="form-text">No image yet.</p>
                 {% endif %}
@@ -141,6 +233,37 @@
             <label for="color">Color:</label>
             <input id="color" type="text" name="color" maxlength="30" value="{{ card.color or '' }}">
         </div>
+        <div class="card-editor-checkboxes mb-3" data-card-fields="pokemon">
+            {% for field, label in [
+                ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
+                ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
+                ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
+                ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
+                ('is_dark', 'Dark'), ('is_light', 'Light')
+            ] %}
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}" {% if card|attr(field) %}checked{% endif %}>
+                <label class="form-check-label" for="{{ field }}">{{ label }}</label>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="card-editor-checkboxes mb-3" data-card-fields="trainer">
+            {% for field, label in [
+                ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
+                ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
+            ] %}
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}" {% if card|attr(field) %}checked{% endif %}>
+                <label class="form-check-label" for="{{ field }}">{{ label }}</label>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="card-editor-checkboxes mb-3" data-card-fields="energy">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="is_special" id="is-special" {% if card.is_special %}checked{% endif %}>
+                <label class="form-check-label" for="is-special">Special energy</label>
+            </div>
+        </div>
         <div class="form-group mb-3">
             <label for="body-text">Body text:</label>
             <textarea id="body-text" name="body_text" class="form-control" rows="3">{{ card.body_text or '' }}</textarea>
@@ -150,57 +273,8 @@
             <textarea id="flavor-text" name="flavor_text" class="form-control" rows="2">{{ card.flavor_text or '' }}</textarea>
         </div>
         <div class="form-group mb-3">
-            <label for="release-year">Release year:</label>
-            <input id="release-year" type="number" name="release_year" step="1" value="{{ card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set else '') }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="total-number">Set card total:</label>
-            <input id="total-number" type="number" name="total_number" min="0" step="1" value="{{ card.card_set.total_number if card.card_set and card.card_set.total_number is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="real-total-number">Set real card total:</label>
-            <input id="real-total-number" type="number" name="real_total_number" min="0" step="1" value="{{ card.card_set.real_total_number if card.card_set and card.card_set.real_total_number is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="number-in-set">Number in set:</label>
-            <input id="number-in-set" type="text" name="number_in_set" value="{{ card.number_in_set or '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="collection-number">Collection number:</label>
-            <input id="collection-number" type="text" name="collection_number" value="{{ card.collection_number or '' }}">
-        </div>
-        <div class="form-group mb-3">
             <label for="stamp">Stamp:</label>
             <input id="stamp" type="text" name="stamp" maxlength="50" value="{{ card.stamp or '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="holo-type">Holo type:</label>
-            {% set holo_types = ("Foil", "Reverse Foil") %}
-            <select id="holo-type" name="holo_type" class="form-select">
-                <option value="">Select a holo type</option>
-                {% if card.holo_type and card.holo_type not in holo_types %}
-                <option value="{{ card.holo_type }}" selected>{{ card.holo_type }}</option>
-                {% endif %}
-                {% for holo_type in holo_types %}
-                <option value="{{ holo_type }}" {% if card.holo_type == holo_type %}selected{% endif %}>
-                    {{ holo_type }}
-                </option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="form-group mb-3">
-            <label for="rarity">Rarity:</label>
-            <select id="rarity" name="rarity" class="form-select">
-                <option value="">Select a rarity</option>
-                {% if card.rarity and card.rarity not in card_rarities %}
-                <option value="{{ card.rarity }}" selected>{{ card.rarity }}</option>
-                {% endif %}
-                {% for rarity in card_rarities %}
-                <option value="{{ rarity }}" {% if card.rarity == rarity %}selected{% endif %}>
-                    {{ rarity }}
-                </option>
-                {% endfor %}
-            </select>
         </div>
         <section class="card-editor-section" data-card-fields="pokemon">
         <div class="form-group mb-3">
@@ -226,67 +300,17 @@
             <label for="level">Level:</label>
             <input id="level" type="number" name="level" step="1" value="{{ card.level if card.level is not none else '' }}">
         </div>
-        <div class="card-editor-checkboxes mb-3">
-            {% for field, label in [
-                ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
-                ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
-                ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
-                ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
-                ('is_dark', 'Dark'), ('is_light', 'Light')
-            ] %}
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}" {% if card|attr(field) %}checked{% endif %}>
-                <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-            </div>
-            {% endfor %}
-        </div>
         <div class="form-group mb-3">
             <label for="extra-data">Legacy extra data (JSON):</label>
             <textarea id="extra-data" name="extra_data" class="form-control" rows="3">{{ card.extra_data|tojson if card.extra_data else '' }}</textarea>
         </div>
         </section>
-        <section class="card-editor-section" data-card-fields="trainer">
-        <div class="card-editor-checkboxes mb-3">
-            {% for field, label in [
-                ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
-                ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
-            ] %}
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}" {% if card|attr(field) %}checked{% endif %}>
-                <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-            </div>
-            {% endfor %}
-        </div>
-        </section>
         <section class="card-editor-section" data-card-fields="energy">
-        <div class="form-check mb-3">
-            <input class="form-check-input" type="checkbox" name="is_special" id="is-special" {% if card.is_special %}checked{% endif %}>
-            <label class="form-check-label" for="is-special">Special energy</label>
-        </div>
         <div class="form-group mb-3">
             <label for="energies-provided">Energies provided:</label>
             <input id="energies-provided" type="number" name="energies_provided" min="0" max="255" step="1" value="{{ card.energies_provided if card.energies_provided is not none else '' }}">
         </div>
         </section>
-        <div class="form-group">
-            <label for="card-group">Group:</label>
-            <select id="card-group" name="group_id" class="form-select">
-                <option value="">No group</option>
-                {% for group in groups %}
-                <option value="{{ group.id }}" {% if card.group_id == group.id %}selected{% endif %}>
-                    {{ group.name }}
-                </option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="form-group mb-3">
-            <label>Value (R$):</label>
-            <input type="number" name="value" value="{{ card.value or 0 }}" step="0.01" min="0">
-        </div>
-        <div class="form-group mb-3">
-            <label>Quantity:</label>
-            <input type="number" name="quantity" value="{{ card.quantity }}" min="0">
-        </div>
         <!-- ... similar for all fields ... -->
         <div class="card-editor-actions">
             <button type="submit" class="btn btn-primary">Update Card</button>
