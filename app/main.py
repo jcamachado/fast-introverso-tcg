@@ -1,5 +1,5 @@
 # app/main.py (excerpt showing the relevant parts)
-from fastapi import FastAPI, Request, Form, UploadFile, File, Depends, HTTPException, Response
+from fastapi import APIRouter, FastAPI, Request, Form, UploadFile, File, Depends, HTTPException, Response
 from fastapi.responses import (
     HTMLResponse,
     RedirectResponse,
@@ -22,7 +22,6 @@ import tempfile
 import uuid
 import zipfile
 from datetime import datetime
-from math import isfinite
 from pathlib import Path
 from typing import BinaryIO, Iterator, List, Optional, Tuple
 import json
@@ -55,12 +54,18 @@ from app.card_updates import (
     persist_card_quantity,
     persist_card_value,
 )
+from app.card_form import (  # noqa: F401 - re-exported for existing callers/tests
+    build_shared_card_fields,
+    clean_optional_form_text,
+    parse_card_form_values,
+    parse_energies_provided,
+    parse_form_float,
+    parse_optional_form_int,
+)
 from app.card_metadata import (
     CARD_CONDITIONS,
     calculate_color_value,
     order_cards_by_color_proximity,
-    parse_card_condition,
-    parse_energy_types,
 )
 from app.auth import (
     authenticate_user,
@@ -88,6 +93,7 @@ from app.profile_utils import normalize_social_handle, profile_image_extension
 from app.grid_renderer import GridCard, GridTooLargeError, create_card_grid
 
 app = FastAPI(title="TCG Collection Manager")
+cards_router = APIRouter(tags=["cards"])
 logger = logging.getLogger(__name__)
 
 CARD_GROUP_COLORS = (
@@ -439,65 +445,6 @@ async def get_owned_card_group(
     return group
 
 
-def parse_optional_form_int(
-    value: object,
-    field_name: str,
-    minimum: Optional[int] = None,
-) -> Optional[int]:
-    if not isinstance(value, (str, int)) or (
-        isinstance(value, str) and not value.strip()
-    ):
-        return None
-
-    try:
-        parsed_value = int(value)
-    except ValueError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must be an integer.",
-        ) from error
-
-    if minimum is not None and parsed_value < minimum:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must be at least {minimum}.",
-        )
-    return parsed_value
-
-
-def parse_form_float(
-    value: object,
-    field_name: str,
-    *,
-    default: float = 0.0,
-    minimum: Optional[float] = None,
-) -> float:
-    if value is None or (
-        isinstance(value, str) and not value.strip()
-    ):
-        return default
-    if not isinstance(value, (str, int, float)):
-        return default
-    try:
-        parsed_value = float(value)
-    except ValueError as error:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must be a number.",
-        ) from error
-    if not isfinite(parsed_value):
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must be a finite number.",
-        )
-    if minimum is not None and parsed_value < minimum:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{field_name} must be at least {minimum}.",
-        )
-    return parsed_value
-
-
 def seed_pokemon_catalog(sync_conn) -> None:
     existing_ids = set(
         sync_conn.execute(text("SELECT pokedex_id FROM pokemons")).scalars()
@@ -578,32 +525,10 @@ def seed_card_set_catalog(sync_conn) -> None:
             )
 
 
-def clean_optional_form_text(value: object) -> Optional[str]:
-    if not isinstance(value, str):
-        return None
-    return value.strip() or None
-
-
 def parse_card_type(value: object) -> str:
     if not isinstance(value, str) or value not in CARD_TYPE_CLASSES:
         raise HTTPException(status_code=422, detail="Choose a valid card type.")
     return value
-
-
-def parse_energies_provided(value: object) -> Optional[int]:
-    if not isinstance(value, str) or not value.strip():
-        return None
-    energies_provided = parse_optional_form_int(
-        value,
-        "Energies provided",
-        minimum=0,
-    )
-    if energies_provided is not None and energies_provided > 255:
-        raise HTTPException(
-            status_code=422,
-            detail="Energies provided must fit in one byte (0–255).",
-        )
-    return energies_provided
 
 
 async def get_or_create_card_set(
@@ -720,7 +645,7 @@ async def pokemon_for_card_name(
     ]
 
 
-@app.get("/cards", response_class=HTMLResponse)
+@cards_router.get("/cards", response_class=HTMLResponse)
 async def list_cards(
     request: Request, 
     group_id: Optional[str] = None,
@@ -831,7 +756,7 @@ async def list_cards(
         }
     )
 
-@app.post("/cards/groups")
+@cards_router.post("/cards/groups")
 async def create_card_group(
     group_name: str = Form(...),
     description: Optional[str] = Form(None),
@@ -876,7 +801,7 @@ async def create_card_group(
         status_code=303
     )
 
-@app.post("/cards/groups/{group_id}/edit")
+@cards_router.post("/cards/groups/{group_id}/edit")
 async def edit_card_group(
     group_id: int,
     group_name: str = Form(...),
@@ -922,7 +847,7 @@ async def edit_card_group(
     )
 
 
-@app.post("/cards/add-to-group")
+@cards_router.post("/cards/add-to-group")
 async def add_selected_cards_to_group(
     selected_ids: str = Form(...),
     group_id: str = Form(...),
@@ -973,7 +898,7 @@ async def add_selected_cards_to_group(
     }
 
 
-@app.post("/cards/share")
+@cards_router.post("/cards/share")
 async def share_cards(
     request: Request,
     selected_ids: Optional[List[int]] = Form(None),
@@ -1040,7 +965,7 @@ def _stream_grid_file(output_file: BinaryIO) -> Iterator[bytes]:
         output_file.close()
 
 
-@app.post("/api/cards/grid")
+@cards_router.post("/api/cards/grid")
 async def create_server_card_grid(
     payload: CardGridRequest,
     db: AsyncSession = Depends(get_db),
@@ -1150,7 +1075,7 @@ async def create_server_card_grid(
         },
     )
 
-@app.get("/cards/create", response_class=HTMLResponse)
+@cards_router.get("/cards/create", response_class=HTMLResponse)
 async def create_card_page(
     request: Request,
     group_id: Optional[int] = None,
@@ -1526,7 +1451,7 @@ async def download_cropped_cards(
         headers={"Content-Disposition": 'attachment; filename="cartas_recortadas.zip"'}
     )
 
-@app.post("/cards/create")
+@cards_router.post("/cards/create")
 async def create_card(
     request: Request,
     name: str = Form(...),
@@ -1588,27 +1513,20 @@ async def create_card(
     selected_card_type = parse_card_type(
         card_type if isinstance(card_type, str) else "pokemon"
     )
-    card_value = parse_form_float(value, "Value", minimum=0)
-    release_year = parse_optional_form_int(release_year, "Release year")
-    card_owner_id = parse_optional_form_int(
-        card_owner_id,
-        "Card owner ID",
-        minimum=1,
+    parsed_form = parse_card_form_values(
+        value=value,
+        release_year=release_year,
+        card_owner_id=card_owner_id,
+        rarity=rarity,
+        hp=hp,
+        level=level,
+        energies_provided=energies_provided,
+        energy_types=energy_types,
+        condition=condition,
     )
-    rarity = clean_optional_form_text(rarity)
-    hp = parse_optional_form_int(hp, "HP")
-    level = parse_optional_form_int(level, "Level")
-    energies_provided_value = parse_energies_provided(energies_provided)
-
-    try:
-        energy_type_ids = parse_energy_types(
-            energy_types if isinstance(energy_types, str) else None
-        )
-        normalized_condition = parse_card_condition(
-            condition if isinstance(condition, str) else None
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+    card_owner_id = parsed_form.card_owner_id
+    hp = parsed_form.hp
+    level = parsed_form.level
 
     group = await get_owned_card_group(db, current_user.id, group_id)
     card_set = await get_or_create_card_set(
@@ -1616,7 +1534,7 @@ async def create_card(
         name=collection_name,
         code=set_code,
         language=language,
-        release_year=release_year,
+        release_year=parsed_form.release_year,
     )
 
     # Handle image upload
@@ -1645,34 +1563,32 @@ async def create_card(
         except:
             pass
     
+    shared_card_fields = build_shared_card_fields(
+        parsed_form,
+        display_name=display_name,
+        language=language,
+        energy_type=energy_type,
+        color=color,
+        body_text=body_text,
+        extra_name_text=extra_name_text,
+        extra_text_name=extra_text_name,
+        flavor_text=flavor_text,
+        artist=artist,
+        stamp=stamp,
+        holo_type=holo_type,
+        variant=variant,
+        number_in_set=number_in_set,
+        number=number,
+        collection_number=collection_number,
+        quantity=quantity,
+        card_set=card_set,
+        group_id=group.id if group else None,
+    )
     card_values = {
-        "display_name": clean_optional_form_text(display_name),
-        "language": clean_optional_form_text(language),
-        "energy_type": clean_optional_form_text(energy_type),
-        "color": clean_optional_form_text(color),
-        "body_text": clean_optional_form_text(body_text),
-        "extra_name_text": (
-            clean_optional_form_text(extra_name_text)
-            or clean_optional_form_text(extra_text_name)
-        ),
-        "flavor_text": clean_optional_form_text(flavor_text),
-        "condition": normalized_condition,
-        "artist": clean_optional_form_text(artist),
-        "stamp": clean_optional_form_text(stamp),
-        "holo_type": clean_optional_form_text(holo_type),
-        "rarity": rarity,
-        "release_year": release_year,
-        "card_set": card_set,
-        "variant": clean_optional_form_text(variant),
-        "number": clean_optional_form_text(number_in_set)
-        or clean_optional_form_text(number),
-        "collection_number": clean_optional_form_text(collection_number),
+        **shared_card_fields,
         "color_value": color_value if picture_path else None,
         "picture_path": picture_path,
-        "quantity": quantity,
-        "value": card_value,
         "owner_id": current_user.id,
-        "group_id": group.id if group else None,
     }
     if selected_card_type == "pokemon":
         card_values.update({
@@ -1689,7 +1605,7 @@ async def create_card(
             "is_dark": is_dark is True,
             "is_light": is_light is True,
             "card_owner_id": card_owner_id,
-            "energy_types": energy_type_ids,
+            "energy_types": parsed_form.energy_type_ids,
             "hp": hp,
             "level": level,
             "stage": clean_optional_form_text(stage),
@@ -1708,7 +1624,7 @@ async def create_card(
     else:
         card_values.update({
             "is_special": is_special is True,
-            "energies_provided": energies_provided_value,
+            "energies_provided": parsed_form.energies_provided,
         })
     new_card = CARD_TYPE_CLASSES[selected_card_type](name=name, **card_values)
     if selected_card_type == "pokemon":
@@ -1720,7 +1636,7 @@ async def create_card(
     destination = f"/cards?group_id={group.id}" if group else "/cards"
     return RedirectResponse(url=destination, status_code=303)
 
-@app.get("/cards/edit/{card_id}", response_class=HTMLResponse)
+@cards_router.get("/cards/edit/{card_id}", response_class=HTMLResponse)
 async def edit_card_page(
     request: Request,
     card_id: int,
@@ -1758,7 +1674,7 @@ async def edit_card_page(
         }
     )
 
-@app.post("/cards/edit/{card_id}")
+@cards_router.post("/cards/edit/{card_id}")
 async def edit_card(
     request: Request,
     card_id: int,
@@ -1838,27 +1754,20 @@ async def edit_card(
     is_pokemon_card = target_card_type == "pokemon"
     is_trainer_card = target_card_type == "trainer"
     is_energy_card = target_card_type == "energy"
-    card_value = parse_form_float(value, "Value", minimum=0)
-    release_year = parse_optional_form_int(release_year, "Release year")
-    card_owner_id = parse_optional_form_int(
-        card_owner_id,
-        "Card owner ID",
-        minimum=1,
+    parsed_form = parse_card_form_values(
+        value=value,
+        release_year=release_year,
+        card_owner_id=card_owner_id,
+        rarity=rarity,
+        hp=hp,
+        level=level,
+        energies_provided=energies_provided,
+        energy_types=energy_types,
+        condition=condition,
     )
-    rarity = clean_optional_form_text(rarity)
-    hp = parse_optional_form_int(hp, "HP")
-    level = parse_optional_form_int(level, "Level")
-    energies_provided_value = parse_energies_provided(energies_provided)
-
-    try:
-        energy_type_ids = parse_energy_types(
-            energy_types if isinstance(energy_types, str) else None
-        )
-        normalized_condition = parse_card_condition(
-            condition if isinstance(condition, str) else None
-        )
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
+    card_owner_id = parsed_form.card_owner_id
+    hp = parsed_form.hp
+    level = parsed_form.level
 
     group = await get_owned_card_group(db, current_user.id, group_id)
     card_set = await get_or_create_card_set(
@@ -1866,36 +1775,34 @@ async def edit_card(
         name=collection_name,
         code=set_code,
         language=language,
-        release_year=release_year,
+        release_year=parsed_form.release_year,
     )
 
     # Update fields
-    card.name = name
-    card.display_name = clean_optional_form_text(display_name)
-    card.language = clean_optional_form_text(language)
-    card.energy_type = clean_optional_form_text(energy_type)
-    card.color = clean_optional_form_text(color)
-    card.body_text = clean_optional_form_text(body_text)
-    card.extra_name_text = (
-        clean_optional_form_text(extra_name_text)
-        or clean_optional_form_text(extra_text_name)
+    shared_card_fields = build_shared_card_fields(
+        parsed_form,
+        display_name=display_name,
+        language=language,
+        energy_type=energy_type,
+        color=color,
+        body_text=body_text,
+        extra_name_text=extra_name_text,
+        extra_text_name=extra_text_name,
+        flavor_text=flavor_text,
+        artist=artist,
+        stamp=stamp,
+        holo_type=holo_type,
+        variant=variant,
+        number_in_set=number_in_set,
+        number=number,
+        collection_number=collection_number,
+        quantity=quantity,
+        card_set=card_set,
+        group_id=group.id if group else None,
     )
-    card.flavor_text = clean_optional_form_text(flavor_text)
-    card.condition = normalized_condition
-    card.artist = clean_optional_form_text(artist)
-    card.stamp = clean_optional_form_text(stamp)
-    card.holo_type = clean_optional_form_text(holo_type)
-    card.rarity = rarity
-    card.release_year = release_year
-    card.group_id = group.id if group else None
-    card.variant = clean_optional_form_text(variant)
-    card.card_set = card_set
-    card.number = clean_optional_form_text(number_in_set) or clean_optional_form_text(number)
-    if collection_number is not None:
-        card.collection_number = clean_optional_form_text(collection_number)
-    card.quantity = quantity
-    card.value = card_value
-
+    card.name = name
+    for field_name, field_value in shared_card_fields.items():
+        setattr(card, field_name, field_value)
     linked_pokemons: list[Pokemon] = []
     if is_pokemon_card:
         for field_name, flag_value in (
@@ -1914,7 +1821,7 @@ async def edit_card(
         ):
             setattr(card, field_name, flag_value is True)
         card.card_owner_id = card_owner_id
-        card.energy_types = energy_type_ids
+        card.energy_types = parsed_form.energy_type_ids
         card.hp = hp
         card.level = level
         card.stage = clean_optional_form_text(stage)
@@ -1934,7 +1841,7 @@ async def edit_card(
             setattr(card, field_name, flag_value is True)
     elif is_energy_card:
         card.is_special = is_special is True
-        card.energies_provided = energies_provided_value
+        card.energies_provided = parsed_form.energies_provided
 
     if is_pokemon_card and isinstance(extra_data, str) and extra_data:
         try:
@@ -2011,7 +1918,7 @@ async def edit_card(
                 "is_dark": is_dark is True,
                 "is_light": is_light is True,
                 "card_owner_id": card_owner_id,
-                "energy_types": energy_type_ids,
+                "energy_types": parsed_form.energy_type_ids,
                 "hp": hp,
                 "level": level,
                 "stage": clean_optional_form_text(stage),
@@ -2030,7 +1937,7 @@ async def edit_card(
         else:
             replacement_values.update({
                 "is_special": is_special is True,
-                "energies_provided": energies_provided_value,
+                "energies_provided": parsed_form.energies_provided,
             })
 
         replacement = CARD_TYPE_CLASSES[target_card_type](
@@ -2103,7 +2010,7 @@ async def edit_card(
     
     return RedirectResponse(url=f"/cards/{card.id}", status_code=303)
 
-@app.get("/cards/{card_id}", response_class=HTMLResponse)
+@cards_router.get("/cards/{card_id}", response_class=HTMLResponse)
 async def card_detail_page(
     request: Request,
     card_id: int,
@@ -2138,7 +2045,7 @@ async def card_detail_page(
     )
 
 
-@app.patch("/api/cards/{card_id}/quantity")
+@cards_router.patch("/api/cards/{card_id}/quantity")
 async def update_card_quantity(
     card_id: int,
     update: CardQuantityUpdate,
@@ -2153,7 +2060,7 @@ async def update_card_quantity(
     )
 
 
-@app.patch("/api/cards/{card_id}/value")
+@cards_router.patch("/api/cards/{card_id}/value")
 async def update_card_value(
     card_id: int,
     update: CardValueUpdate,
@@ -2167,7 +2074,7 @@ async def update_card_value(
         update.value,
     )
 
-@app.post("/cards/delete/{card_id}")
+@cards_router.post("/cards/delete/{card_id}")
 async def delete_card(
     card_id: int,
     request: Request,
@@ -2195,7 +2102,7 @@ async def delete_card(
 
     return RedirectResponse(url="/cards", status_code=303)
 
-@app.post("/cards/delete-selected")
+@cards_router.post("/cards/delete-selected")
 async def delete_selected_cards(
     selected_ids: str = Form(...),
     group_id: Optional[str] = Form(None),
@@ -2286,3 +2193,6 @@ async def register_admin(
     response = RedirectResponse(url="/home", status_code=303)
     response.set_cookie(key="user_id", value=str(new_user.id))
     return response
+
+
+app.include_router(cards_router)
