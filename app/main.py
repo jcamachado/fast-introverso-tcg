@@ -456,6 +456,40 @@ async def get_owned_card_group(
     return group
 
 
+async def get_owned_card_groups(
+    db: AsyncSession,
+    user_id: str,
+    group_ids: Optional[List[str]],
+    legacy_group_id: Optional[str] = None,
+) -> list[CardGroup]:
+    normalized_ids: list[int] = []
+    provided_ids = group_ids if isinstance(group_ids, (list, tuple)) else []
+    for raw_id in [*provided_ids, legacy_group_id]:
+        if isinstance(raw_id, int):
+            raw_id = str(raw_id)
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            continue
+        try:
+            group_id = int(raw_id)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail="Invalid card group.") from error
+        if group_id not in normalized_ids:
+            normalized_ids.append(group_id)
+    if not normalized_ids:
+        return []
+
+    result = await db.execute(
+        select(CardGroup).where(
+            CardGroup.id.in_(normalized_ids),
+            CardGroup.owner_id == user_id,
+        )
+    )
+    groups_by_id = {group.id: group for group in result.scalars().all()}
+    if len(groups_by_id) != len(normalized_ids):
+        raise HTTPException(status_code=422, detail="Invalid card group.")
+    return [groups_by_id[group_id] for group_id in normalized_ids]
+
+
 def seed_pokemon_catalog(sync_conn) -> None:
     existing_ids = set(
         sync_conn.execute(text("SELECT pokedex_id FROM pokemons")).scalars()
@@ -1548,6 +1582,7 @@ async def create_card(
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
+    group_ids: Optional[List[str]] = Form(None),
     holo_pattern: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
@@ -1580,7 +1615,13 @@ async def create_card(
     hp = parsed_form.hp
     level = parsed_form.level
 
-    group = await get_owned_card_group(db, current_user.id, group_id)
+    selected_groups = await get_owned_card_groups(
+        db,
+        current_user.id,
+        group_ids,
+        legacy_group_id=group_id,
+    )
+    group = selected_groups[0] if selected_groups else None
     card_set = await get_or_create_card_set(
         db,
         name=collection_name,
@@ -1680,6 +1721,7 @@ async def create_card(
             "energies_provided": parsed_form.energies_provided,
         })
     new_card = CARD_TYPE_CLASSES[selected_card_type](name=name, **card_values)
+    new_card.groups = selected_groups
     if selected_card_type == "pokemon":
         new_card.pokemons_in_art = await pokemon_for_card_name(db, name)
     
@@ -1699,6 +1741,7 @@ async def edit_card_page(
     result = await db.execute(
         select(Card)
         .options(selectinload(Card.card_set))
+        .options(selectinload(Card.groups))
         .where(Card.id == card_id, Card.owner_id == current_user.id)
     )
     card = result.scalar_one_or_none()
@@ -1714,6 +1757,7 @@ async def edit_card_page(
             "request": request,
             "card": card,
             "groups": groups,
+            "selected_group_ids": [group.id for group in card.groups],
             "card_sets": card_sets,
             "user": current_user,
             "card_conditions": CARD_CONDITIONS,
@@ -1778,6 +1822,7 @@ async def edit_card(
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
+    group_ids: Optional[List[str]] = Form(None),
     holo_pattern: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
@@ -1794,6 +1839,7 @@ async def edit_card(
         select(Card)
         .options(
             selectinload(Card.card_set),
+            selectinload(Card.groups),
             selectinload(Card.pokemons_in_art),
         )
         .where(Card.id == card_id, Card.owner_id == current_user.id)
@@ -1827,7 +1873,13 @@ async def edit_card(
     hp = parsed_form.hp
     level = parsed_form.level
 
-    group = await get_owned_card_group(db, current_user.id, group_id)
+    selected_groups = await get_owned_card_groups(
+        db,
+        current_user.id,
+        group_ids,
+        legacy_group_id=group_id,
+    )
+    group = selected_groups[0] if selected_groups else None
     card_set = await get_or_create_card_set(
         db,
         name=collection_name,
@@ -1861,6 +1913,7 @@ async def edit_card(
     card.name = name
     for field_name, field_value in shared_card_fields.items():
         setattr(card, field_name, field_value)
+    card.groups = selected_groups
     linked_pokemons: list[Pokemon] = []
     if is_pokemon_card:
         for field_name, flag_value in (
@@ -2004,6 +2057,7 @@ async def edit_card(
             name=card.name,
             **replacement_values,
         )
+        replacement.groups = selected_groups
         if is_pokemon_card:
             replacement.pokemons_in_art = linked_pokemons
         db.add(replacement)

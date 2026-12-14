@@ -52,7 +52,7 @@
 
         {% set card_type_value = 'pokemon' %}
         {% set card_type_required = true %}
-        {% set selected_group_id = selected_group.id if selected_group else '' %}
+        {% set selected_group_ids = [selected_group.id] if selected_group else [] %}
         {% set show_group_help = not groups %}
         {% include "_card_type_group_fields.html" %}
 

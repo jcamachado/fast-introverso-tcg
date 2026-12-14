@@ -987,7 +987,14 @@
                 </form>
             </div>
             {% if card.has_image %}
-                <img data-card-image src="/static/{{ card.picture_path }}" alt="{{ card.display_name or card.name }}">
+                <img
+                    data-card-image
+                    src="/static/{{ card.picture_path }}"
+                    alt="{{ card.display_name or card.name }}"
+                    loading="{{ 'eager' if loop.index <= 4 else 'lazy' }}"
+                    decoding="async"
+                    fetchpriority="{{ 'high' if loop.index <= 4 else 'low' }}"
+                >
             {% else %}
                 <div class="placeholder" data-card-placeholder>No Image</div>
             {% endif %}
@@ -1120,8 +1127,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/card_editor.js"></script>
-<script src="/static/grid_effects.js"></script>
-<script src="/static/cards.js"></script>
-<script src="/static/card-inline-edit.js"></script>
+<script src="/static/cards.js" defer></script>
+<script src="/static/card-inline-edit.js" defer></script>
 {% endblock %}

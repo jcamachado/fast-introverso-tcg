@@ -69,6 +69,7 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn("Pokémon", heading)
         self.assertIn("data-card-energy-types", heading)
         self.assertIn("/static/template-imgs/energy-imgs/25px/fire.png", heading)
+        self.assertNotIn("data-card-energy-type-names", heading)
         self.assertNotIn("data-card-energy-row", rendered)
         self.assertNotIn("<strong>Energy:</strong>", rendered)
 
@@ -82,6 +83,7 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn("Energy", heading)
         self.assertIn("rainbow1.png", heading)
         self.assertIn("rainbow2.png", heading)
+        self.assertNotIn("data-card-energy-type-names", heading)
 
     def test_set_and_number_share_a_row(self):
         rendered = render_listing([make_card()])
@@ -172,6 +174,22 @@ class CardListingLayoutTests(unittest.TestCase):
         name_input = re.search(r"<input[^>]*data-card-name-edit[^>]*>", rendered)
         self.assertIsNotNone(name_input)
         self.assertNotIn("hidden", name_input.group(0))
+
+    def test_listing_images_and_scripts_are_loaded_progressively(self):
+        cards = [make_card(id=index) for index in range(1, 6)]
+        rendered = render_listing(cards)
+        images = re.findall(r"<img\s+[^>]*data-card-image[^>]*>", rendered, re.DOTALL)
+
+        self.assertEqual(len(images), 5)
+        self.assertIn('loading="eager"', images[0])
+        self.assertIn('fetchpriority="high"', images[0])
+        self.assertIn('decoding="async"', images[0])
+        self.assertIn('loading="lazy"', images[4])
+        self.assertIn('fetchpriority="low"', images[4])
+        self.assertIn('<script src="/static/cards.js" defer></script>', rendered)
+        self.assertIn('<script src="/static/card-inline-edit.js" defer></script>', rendered)
+        self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
+        self.assertNotIn('<script src="/static/card_editor.js"', rendered)
 
 
 if __name__ == "__main__":

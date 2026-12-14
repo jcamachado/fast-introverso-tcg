@@ -1,0 +1,25 @@
+<div class="card-groups-picker" data-card-groups-picker>
+    <div class="card-groups-tags" data-card-groups-tags>
+        {% for group in groups if group.id in (selected_group_ids|default([], true)) %}
+        <span class="card-group-tag" data-card-group-tag data-group-id="{{ group.id }}">
+            <span>{{ group.name }}</span>
+            <button type="button" data-remove-card-group="{{ group.id }}" aria-label="Remove {{ group.name }} group">×</button>
+        </span>
+        <input type="hidden" name="group_ids" value="{{ group.id }}" data-card-group-id="{{ group.id }}">
+        {% endfor %}
+    </div>
+    <input
+        id="card-group-search"
+        class="form-control"
+        type="text"
+        autocomplete="off"
+        placeholder="Type to add a group"
+        list="card-group-options"
+        data-card-group-search
+    >
+    <datalist id="card-group-options">
+        {% for group in groups %}
+        <option value="{{ group.name }}" data-group-id="{{ group.id }}"></option>
+        {% endfor %}
+    </datalist>
+</div>

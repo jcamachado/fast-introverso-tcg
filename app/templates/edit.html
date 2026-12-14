@@ -11,7 +11,7 @@
                 {% set label_suffix = ':' %}
                 {% set card_type_value = card.card_type %}
                 {% set show_type_change_help = true %}
-                {% set selected_group_id = card.group_id %}
+                {% set selected_group_ids = card.groups|default([], true)|map(attribute='id')|list %}
                 {% include "_card_type_group_fields.html" %}
                 {% set card_name_value = card.name %}
                 {% set display_name_value = card.display_name or '' %}

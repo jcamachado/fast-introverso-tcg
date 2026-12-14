@@ -8,6 +8,40 @@ from app import main
 
 
 class CardGroupAssignmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_group_ids_are_validated_and_returned_in_selection_order(self):
+        binder = SimpleNamespace(id=5, name="Binder")
+        favorites = SimpleNamespace(id=2, name="Favorites")
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: [binder, favorites])
+                )
+            )
+        )
+
+        groups = await main.get_owned_card_groups(
+            db,
+            "owner-uuid",
+            ["5", "2", "5"],
+        )
+
+        self.assertEqual(groups, [binder, favorites])
+        db.execute.assert_awaited_once()
+
+    async def test_group_ids_reject_groups_not_owned_by_the_user(self):
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: [])
+                )
+            )
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            await main.get_owned_card_groups(db, "owner-uuid", ["99"])
+
+        self.assertEqual(error.exception.status_code, 422)
+
     async def test_selected_cards_are_assigned_to_the_owned_group(self):
         group = SimpleNamespace(id=5, name="Binder", color="#B91C1C")
         cards = [

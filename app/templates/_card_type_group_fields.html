@@ -21,19 +21,11 @@
         {% endif %}
     </div>
     <div class="form-group">
-        <label class="form-label" for="card-group">Group{{ label_suffix|default('', true) }}</label>
-        <select id="card-group" name="group_id" class="form-select">
-            <option value="">No group</option>
-            {% for group in groups %}
-            <option
-                value="{{ group.id }}"
-                {% if selected_group_id|default('', true) == group.id %}selected{% endif %}
-            >{{ group.name }}</option>
-            {% endfor %}
-        </select>
+        <label class="form-label" for="card-group-search">Groups{{ label_suffix|default('', true) }}</label>
+        {% include "_card_groups_picker.html" %}
         {% if show_group_help|default(false) %}
         <div class="form-text card-editor-group-help">
-            You can create groups from <a href="/cards">My Cards</a>.
+            Add one or more groups. You can create groups from <a href="/cards">My Cards</a>.
         </div>
         {% endif %}
     </div>

@@ -136,6 +136,80 @@
         setCodeInput.addEventListener("change", syncNameFromCode);
     }
 
+    function initializeCardGroupsPicker(root) {
+        const picker = root.querySelector("[data-card-groups-picker]");
+        if (!picker) return;
+
+        const search = picker.querySelector("[data-card-group-search]");
+        const tags = picker.querySelector("[data-card-groups-tags]");
+        const options = Array.from(
+            picker.querySelectorAll("#card-group-options option")
+        );
+        if (!search || !tags) return;
+
+        function addGroup(option) {
+            const groupId = option?.dataset.groupId;
+            const groupName = option?.value;
+            if (!groupId || !groupName) return;
+            if (tags.querySelector(`[data-card-group-tag][data-group-id="${groupId}"]`)) {
+                search.value = "";
+                return;
+            }
+
+            const tag = document.createElement("span");
+            tag.className = "card-group-tag";
+            tag.dataset.cardGroupTag = "";
+            tag.dataset.groupId = groupId;
+
+            const name = document.createElement("span");
+            name.textContent = groupName;
+            tag.append(name);
+
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.dataset.removeCardGroup = groupId;
+            remove.setAttribute("aria-label", `Remove ${groupName} group`);
+            remove.textContent = "×";
+            tag.append(remove);
+            tags.append(tag);
+
+            const hidden = document.createElement("input");
+            hidden.type = "hidden";
+            hidden.name = "group_ids";
+            hidden.value = groupId;
+            hidden.dataset.cardGroupId = groupId;
+            tags.append(hidden);
+            search.value = "";
+        }
+
+        function addCurrentSearch() {
+            const value = search.value.trim().toLocaleLowerCase();
+            if (!value) return;
+            const option = options.find(
+                (candidate) => candidate.value.trim().toLocaleLowerCase() === value
+            );
+            if (option) addGroup(option);
+        }
+
+        search.addEventListener("change", addCurrentSearch);
+        search.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            addCurrentSearch();
+        });
+        tags.addEventListener("click", (event) => {
+            const remove = event.target.closest("[data-remove-card-group]");
+            if (!remove) return;
+            const groupId = remove.dataset.removeCardGroup;
+            tags.querySelector(
+                `[data-card-group-tag][data-group-id="${groupId}"]`
+            )?.remove();
+            tags.querySelector(
+                `[data-card-group-id="${groupId}"]`
+            )?.remove();
+        });
+    }
+
     function initializeLanguagePicker(root) {
         const picker = root.querySelector("[data-language-picker]");
         if (!picker) return;
@@ -385,6 +459,7 @@
     function initializeCardEditor(root) {
         initializeLanguagePicker(root);
         initializeSetAutocomplete(root);
+        initializeCardGroupsPicker(root);
         initializeEnergyPickers(root);
         initializeImagePreview(root);
 

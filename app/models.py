@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
@@ -105,6 +106,12 @@ class CardGroup(Base):
 
     owner = relationship("User", back_populates="card_groups")
     cards = relationship("Card", back_populates="group", passive_deletes=True)
+    member_cards = relationship(
+        "Card",
+        secondary="card_group_memberships",
+        back_populates="groups",
+        passive_deletes=True,
+    )
 
     def __str__(self):
         return self.name
@@ -155,6 +162,24 @@ card_pokemon_association = Table(
         ForeignKey("pokemons.pokedex_id", ondelete="CASCADE"),
         primary_key=True,
     ),
+)
+
+card_group_association = Table(
+    "card_group_memberships",
+    Base.metadata,
+    Column(
+        "card_id",
+        Integer,
+        ForeignKey("cards.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "group_id",
+        Integer,
+        ForeignKey("card_groups.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Index("ix_card_group_memberships_group_id", "group_id"),
 )
 
 
@@ -261,6 +286,11 @@ class Card(Base):
     owner = relationship("User", back_populates="cards")
     card_set = relationship("CardSet", back_populates="cards")
     group = relationship("CardGroup", back_populates="cards")
+    groups = relationship(
+        "CardGroup",
+        secondary=card_group_association,
+        back_populates="member_cards",
+    )
     pokemons_in_art = relationship(
         "Pokemon",
         secondary=card_pokemon_association,

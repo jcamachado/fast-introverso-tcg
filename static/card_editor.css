@@ -116,6 +116,59 @@
     min-width: 0;
 }
 
+.card-groups-picker {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.card-groups-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.card-group-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    padding: 0.2rem 0.35rem 0.2rem 0.55rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 0.82rem;
+    line-height: 1.2;
+}
+
+.card-group-tag > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card-group-tag > button {
+    display: inline-grid;
+    width: 1.2rem;
+    height: 1.2rem;
+    flex: 0 0 1.2rem;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.card-group-tag > button:hover,
+.card-group-tag > button:focus-visible {
+    background: #dbe3ec;
+    outline: none;
+}
+
 .card-editor-form .card-editor-evolution-row,
 .card-editor-form .card-editor-section.card-editor-evolution-row {
     display: grid;

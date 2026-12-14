@@ -35,6 +35,25 @@ let gridDownloadRunning = false;
 let gridDownloadDots = 0;
 let gridDownloadTimer = null;
 let cardEditorRequestId = 0;
+const lazyScriptPromises = new Map();
+
+function loadScriptOnce(source) {
+    if (lazyScriptPromises.has(source)) return lazyScriptPromises.get(source);
+    const promise = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = source;
+        script.async = true;
+        script.onload = resolve;
+        script.onerror = () => {
+            lazyScriptPromises.delete(source);
+            reject(new Error(`Could not load ${source}.`));
+        };
+        document.head.append(script);
+    });
+    lazyScriptPromises.set(source, promise);
+    return promise;
+}
+
 const cardLanguageFlagPaths = {
     "pt-br": "/static/template-imgs/flags/pt-br.png",
     portuguese: "/static/template-imgs/flags/pt-br.png",
@@ -958,10 +977,10 @@ async function downloadSelectedGrid() {
     updateSelectionActions();
     startGridDownloadAnimation(selected.length);
 
-    let avatar = null;
-    let cardImages = [];
-    let energyIconImages = [];
-    try {
+        let avatar = null;
+        let cardImages = [];
+        let energyIconImages = [];
+        try {
         const cards = selected.map((element, index) => ({
             name: isPortugueseCardLanguage(element.dataset.cardLanguage)
                 ? ""
@@ -1003,18 +1022,22 @@ async function downloadSelectedGrid() {
             return;
         }
 
-        const header = {
+            const header = {
             description: downloadGridButton.dataset.gridDescription || "",
             gridLanguage: downloadGridButton.dataset.gridLanguage || "pt-BR",
             storeName: downloadGridButton.dataset.gridStoreName || "",
             instagramHandle: downloadGridButton.dataset.gridInstagram || "",
             xHandle: downloadGridButton.dataset.gridX || "",
-            profileName: downloadGridButton.dataset.gridProfileName || ""
-        };
-        avatar = await loadGridImage(downloadGridButton.dataset.gridAvatar);
-        cardImages = await Promise.all(
-            cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
-        );
+                profileName: downloadGridButton.dataset.gridProfileName || ""
+            };
+            const gridEffectsPromise = cards.length <= 25
+                ? loadScriptOnce("/static/grid_effects.js")
+                : Promise.resolve();
+            avatar = await loadGridImage(downloadGridButton.dataset.gridAvatar);
+            cardImages = await Promise.all(
+                cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
+            );
+            await gridEffectsPromise;
         const energyIconsByType = {};
         const gridEnergyTypes = [...new Set(
             cards.flatMap((card) => card.energyTypes)
@@ -1390,6 +1413,7 @@ async function loadCardEditor(cardId) {
     window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).show();
 
     try {
+        const editorScriptPromise = loadScriptOnce("/static/card_editor.js");
         const response = await fetch(`/cards/edit/${encodeURIComponent(cardId)}`, {
             headers: { Accept: "text/html" }
         });
@@ -1404,6 +1428,8 @@ async function loadCardEditor(cardId) {
         if (!sourceForm) throw new Error("Could not load the card editor.");
         if (requestId !== cardEditorRequestId) return;
 
+        await editorScriptPromise;
+        if (requestId !== cardEditorRequestId) return;
         const form = document.importNode(sourceForm, true);
         form.action = `/cards/edit/${encodeURIComponent(cardId)}`;
         window.initializeCardEditor?.(form);
