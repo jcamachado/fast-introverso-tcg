@@ -33,14 +33,10 @@
                 <dd class="col-sm-8">{{ card.display_name or card.name }}</dd>
                 <dt class="col-sm-4">Original name</dt>
                 <dd class="col-sm-8">{{ card.name }}</dd>
+                <dt class="col-sm-4">Card type</dt>
+                <dd class="col-sm-8">{{ 'Pokémon' if card.card_type == 'pokemon' else card.card_type|title }}</dd>
                 <dt class="col-sm-4">Card language</dt>
                 <dd class="col-sm-8">{{ card.language or 'N/A' }}</dd>
-                <dt class="col-sm-4">Pokédex ID</dt>
-                <dd class="col-sm-8">{{ card.pokedex_id if card.pokedex_id is not none else 'N/A' }}</dd>
-                <dt class="col-sm-4">Evolution line ID</dt>
-                <dd class="col-sm-8">{{ card.evolution_line_id if card.evolution_line_id is not none else 'N/A' }}</dd>
-                <dt class="col-sm-4">Evolution line position</dt>
-                <dd class="col-sm-8">{{ card.evolution_line_position or 'N/A' }}</dd>
                 <dt class="col-sm-4">Condition</dt>
                 <dd class="col-sm-8">{{ card.condition or 'N/A' }}</dd>
                 <dt class="col-sm-4">Artist</dt>
@@ -48,31 +44,52 @@
                 <dt class="col-sm-4">Set code</dt>
                 <dd class="col-sm-8">{{ card.card_set.code if card.card_set and card.card_set.code else 'N/A' }}</dd>
                 <dt class="col-sm-4">Release year</dt>
-                <dd class="col-sm-8">{{ card.card_set.release_year if card.card_set and card.card_set.release_year is not none else 'N/A' }}</dd>
+                <dd class="col-sm-8">{{ card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set and card.card_set.release_year is not none else 'N/A') }}</dd>
                 <dt class="col-sm-4">Stamp</dt>
                 <dd class="col-sm-8">{{ card.stamp or 'N/A' }}</dd>
                 <dt class="col-sm-4">Holo type</dt>
                 <dd class="col-sm-8">{{ card.holo_type or 'N/A' }}</dd>
+                <dt class="col-sm-4">Energy type</dt>
+                <dd class="col-sm-8">{{ card.energy_type or 'N/A' }}</dd>
+                <dt class="col-sm-4">Color</dt>
+                <dd class="col-sm-8">{{ card.color or 'N/A' }}</dd>
+                <dt class="col-sm-4">Body text</dt>
+                <dd class="col-sm-8">{{ card.body_text or 'N/A' }}</dd>
+                <dt class="col-sm-4">Extra name text</dt>
+                <dd class="col-sm-8">{{ card.extra_name_text or 'N/A' }}</dd>
+                <dt class="col-sm-4">Flavor text</dt>
+                <dd class="col-sm-8">{{ card.flavor_text or 'N/A' }}</dd>
+                {% if card.card_type == 'pokemon' %}
                 <dt class="col-sm-4">Card owner ID</dt>
                 <dd class="col-sm-8">{{ card.card_owner_id if card.card_owner_id is not none else 'N/A' }}</dd>
                 <dt class="col-sm-4">Energy type IDs</dt>
                 <dd class="col-sm-8">{{ card.energy_types|join(', ') if card.energy_types else 'N/A' }}</dd>
+                {% endif %}
                 <dt class="col-sm-4">Color value</dt>
                 <dd class="col-sm-8">
                     {% if card.color_value %}
                     {{ card.color_value|length }} <span>column samples</span>
                     {% else %}N/A{% endif %}
                 </dd>
-                <dt class="col-sm-4">Extra text name</dt>
-                <dd class="col-sm-8">{{ card.extra_text_name or 'N/A' }}</dd>
                 <dt class="col-sm-4">Rarity</dt>
                 <dd class="col-sm-8">{{ card.rarity if card.rarity is not none else 'N/A' }}</dd>
+                {% if card.card_type == 'pokemon' %}
                 <dt class="col-sm-4">HP</dt>
                 <dd class="col-sm-8">{{ card.hp if card.hp is not none else 'N/A' }}</dd>
                 <dt class="col-sm-4">Level</dt>
                 <dd class="col-sm-8">{{ card.level if card.level is not none else 'N/A' }}</dd>
-                <dt class="col-sm-4">Origin region</dt>
-                <dd class="col-sm-8">{{ pokemon_region_names.get(card.origin_region, card.origin_region) if card.origin_region is not none else 'N/A' }}</dd>
+                <dt class="col-sm-4">Stage</dt>
+                <dd class="col-sm-8">{{ card.stage or 'N/A' }}</dd>
+                <dt class="col-sm-4">Evolves from</dt>
+                <dd class="col-sm-8">{{ card.evolves_from or 'N/A' }}</dd>
+                <dt class="col-sm-4">Evolves to</dt>
+                <dd class="col-sm-8">{{ card.evolves_to or 'N/A' }}</dd>
+                <dt class="col-sm-4">Pokémon in art</dt>
+                <dd class="col-sm-8">
+                    {% if card.pokemons_in_art %}
+                    {{ card.pokemons_in_art | map(attribute='name') | join(', ') }}
+                    {% else %}N/A{% endif %}
+                </dd>
                 {% for field, label in [
                     ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
                     ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
@@ -83,6 +100,20 @@
                 <dt class="col-sm-4">{{ label }}</dt>
                 <dd class="col-sm-8">{{ 'Yes' if card|attr(field) else 'No' }}</dd>
                 {% endfor %}
+                {% elif card.card_type == 'trainer' %}
+                {% for field, label in [
+                    ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
+                    ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
+                ] %}
+                <dt class="col-sm-4">{{ label }}</dt>
+                <dd class="col-sm-8">{{ 'Yes' if card|attr(field) else 'No' }}</dd>
+                {% endfor %}
+                {% elif card.card_type == 'energy' %}
+                <dt class="col-sm-4">Special energy</dt>
+                <dd class="col-sm-8">{{ 'Yes' if card.is_special else 'No' }}</dd>
+                <dt class="col-sm-4">Energies provided</dt>
+                <dd class="col-sm-8">{{ card.energies_provided if card.energies_provided is not none else 'N/A' }}</dd>
+                {% endif %}
                 <dt class="col-sm-4">Variant</dt>
                 <dd class="col-sm-8">{{ card.variant or 'N/A' }}</dd>
                 <dt class="col-sm-4">Set</dt>

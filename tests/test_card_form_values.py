@@ -21,6 +21,10 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(error.exception.status_code, 422)
 
+    def test_blank_optional_card_value_defaults_to_zero(self):
+        self.assertEqual(main.parse_form_float("", "Value", minimum=0), 0.0)
+        self.assertEqual(main.parse_form_float("12.50", "Value", minimum=0), 12.5)
+
     def test_optional_integer_enforces_minimum(self):
         with self.assertRaises(HTTPException) as error:
             main.parse_optional_form_int("0", "Card owner ID", minimum=1)
@@ -29,12 +33,11 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_edit_with_blank_optional_integers_redirects_to_card_detail(self):
         card_fields = (
-            "name display_name language pokedex_id evolution_line_id "
-            "evolution_line_position condition artist is_ex is_big_ex is_mega "
+            "name display_name language condition artist is_ex is_big_ex is_mega "
             "is_v is_vmax is_vstar is_delta_species is_team_rocket is_shiny "
             "is_radiant is_dark is_light stamp holo_type "
             "card_owner_id energy_types color_value extra_text_name rarity hp "
-            "level origin_region group_id variant card_set number "
+            "level stage evolves_from evolves_to group_id variant card_set number "
             "collection_number quantity value extra_data picture_path updated_at"
         ).split()
         card = SimpleNamespace(
@@ -59,7 +62,7 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
         form_values = {
             field: False if field in boolean_fields else None
             for field in (
-                "display_name language evolution_line_position condition artist "
+                "display_name language condition artist "
                 "is_ex is_big_ex is_mega is_v is_vmax is_vstar is_delta_species "
                 "is_team_rocket is_shiny is_radiant set_code is_dark is_light "
                 "stamp holo_type energy_types extra_text_name "
@@ -68,14 +71,11 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
             ).split()
         }
         form_values.update({
-            "pokedex_id": "",
-            "evolution_line_id": "",
             "release_year": "",
             "card_owner_id": "",
             "rarity": "",
             "hp": "",
             "level": "",
-            "origin_region": "",
         })
 
         with patch.object(
@@ -95,7 +95,6 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/cards/12")
-        self.assertIsNone(card.pokedex_id)
         self.assertIsNone(card.card_owner_id)
 
         with patch.object(

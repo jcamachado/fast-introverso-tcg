@@ -22,6 +22,7 @@ import tempfile
 import uuid
 import zipfile
 from datetime import datetime
+from math import isfinite
 from pathlib import Path
 from typing import BinaryIO, Iterator, List, Optional, Tuple
 import json
@@ -33,7 +34,17 @@ load_dotenv()
 
 # IMPORTANT: These imports should be in this order
 from app.database import engine, Base, get_db
-from app.models import CardGroup, CardSet, User, Card
+from app.models import (
+    Card,
+    CardGroup,
+    CardSet,
+    EnergyCard,
+    PokemonCard,
+    Pokemon,
+    TrainerCard,
+    User,
+)
+from app.pokedex import POKEDEX_BY_ID, POKEMON_NAME_OPTIONS
 from app.card_updates import (
     CardQuantityUpdate,
     CardValueUpdate,
@@ -94,22 +105,60 @@ GRID_LANGUAGES = (
     {"code": "en", "name": "English"},
 )
 GRID_LANGUAGE_CODES = {language["code"] for language in GRID_LANGUAGES}
-POKEMON_REGIONS = (
-    {"id": 1, "name": "Kanto"},
-    {"id": 2, "name": "Johto"},
-    {"id": 3, "name": "Hoenn"},
-    {"id": 4, "name": "Sinnoh"},
-    {"id": 5, "name": "Unova"},
-    {"id": 6, "name": "Kalos"},
-    {"id": 7, "name": "Alola"},
-    {"id": 8, "name": "Galar"},
-    {"id": 9, "name": "Hisui"},
-    {"id": 10, "name": "Paldea"},
+CARD_LANGUAGES = (
+    {"code": "pt-BR", "name": "Português (Brasil)"},
+    {"code": "en", "name": "English"},
+    {"code": "es", "name": "Español"},
+    {"code": "ja", "name": "日本語"},
+    {"code": "fr", "name": "Français"},
+    {"code": "ko", "name": "한국어"},
+    {"code": "zh", "name": "中文"},
+    {"code": "de", "name": "Deutsch"},
+    {"code": "it", "name": "Italiano"},
 )
-POKEMON_REGION_NAMES = {
-    region["id"]: region["name"] for region in POKEMON_REGIONS
+CARD_LANGUAGE_CODES = {language["code"] for language in CARD_LANGUAGES}
+CARD_LANGUAGE_FLAGS = {
+    "pt-br": "/static/flags/pt-br.png",
+    "portuguese": "/static/flags/pt-br.png",
+    "português (brasil)": "/static/flags/pt-br.png",
+    "en": "/static/flags/en-us.png",
+    "en-us": "/static/flags/en-us.png",
+    "english": "/static/flags/en-us.png",
+    "ja": "/static/flags/jp.png",
+    "jp": "/static/flags/jp.png",
+    "japanese": "/static/flags/jp.png",
+    "日本語": "/static/flags/jp.png",
+    "fr": "/static/flags/fr.png",
+    "french": "/static/flags/fr.png",
+    "français": "/static/flags/fr.png",
+    "de": "/static/flags/de.png",
+    "german": "/static/flags/de.png",
+    "deutsch": "/static/flags/de.png",
+    "it": "/static/flags/it.png",
+    "italian": "/static/flags/it.png",
+    "italiano": "/static/flags/it.png",
 }
-
+CARD_LANGUAGE_FLAG_EMOJIS = {
+    "es": "🇪🇸",
+    "spanish": "🇪🇸",
+    "español": "🇪🇸",
+    "ko": "🇰🇷",
+    "korean": "🇰🇷",
+    "한국어": "🇰🇷",
+    "zh": "🇨🇳",
+    "chinese": "🇨🇳",
+    "中文": "🇨🇳",
+}
+CARD_TYPE_CLASSES = {
+    "pokemon": PokemonCard,
+    "trainer": TrainerCard,
+    "energy": EnergyCard,
+}
+CARD_TYPES = (
+    {"code": "pokemon", "name": "Pokémon"},
+    {"code": "trainer", "name": "Trainer"},
+    {"code": "energy", "name": "Energy"},
+)
 # Static files
 os.makedirs("static/uploads", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -135,6 +184,7 @@ except Exception as e:
 async def startup():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(seed_pokemon_catalog)
 
         def add_missing_profile_columns(sync_conn):
             columns = {
@@ -187,9 +237,6 @@ async def startup():
                 for column in inspect(sync_conn).get_columns("cards")
             }
             card_metadata_columns = {
-                "pokedex_id": "INTEGER",
-                "evolution_line_id": "INTEGER",
-                "evolution_line_position": "VARCHAR(30)",
                 "condition": "VARCHAR(30)",
                 "artist": "VARCHAR(100)",
                 "is_ex": "BOOLEAN NOT NULL DEFAULT FALSE",
@@ -209,11 +256,9 @@ async def startup():
                 "card_owner_id": "INTEGER",
                 "energy_types": "JSON",
                 "color_value": "JSON",
-                "extra_text_name": "VARCHAR(100)",
                 "rarity": "INTEGER",
                 "hp": "INTEGER",
                 "level": "INTEGER",
-                "origin_region": "INTEGER",
             }
             for name, column_type in card_metadata_columns.items():
                 if name not in columns:
@@ -222,6 +267,53 @@ async def startup():
                     )
 
         await conn.run_sync(add_missing_card_metadata_columns)
+
+        def add_card_type_and_shared_metadata(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if "card_type" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE cards ADD COLUMN card_type VARCHAR(16) "
+                    "NOT NULL DEFAULT 'pokemon'"
+                )
+                columns.add("card_type")
+            shared_columns = {
+                "energy_type": "VARCHAR(30)",
+                "color": "VARCHAR(30)",
+                "body_text": "TEXT",
+                "extra_name_text": "VARCHAR(100)",
+                "flavor_text": "TEXT",
+                "release_year": "INTEGER",
+                "stage": "VARCHAR(30)",
+                "evolves_from": "TEXT",
+                "evolves_to": "TEXT",
+                "is_acespec": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_supporter": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_tool": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_stadium": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_fossil": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "is_special": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "energies_provided": "INTEGER",
+            }
+            for name, column_type in shared_columns.items():
+                if name not in columns:
+                    sync_conn.exec_driver_sql(
+                        f"ALTER TABLE cards ADD COLUMN {name} {column_type}"
+                    )
+
+            if "extra_text_name" in columns:
+                sync_conn.exec_driver_sql(
+                    "UPDATE cards SET extra_name_text = extra_text_name "
+                    "WHERE extra_name_text IS NULL AND extra_text_name IS NOT NULL"
+                )
+            sync_conn.exec_driver_sql(
+                "UPDATE cards SET card_type = 'pokemon' "
+                "WHERE card_type IS NULL"
+            )
+
+        await conn.run_sync(add_card_type_and_shared_metadata)
 
         def add_card_set_reference_and_backfill(sync_conn):
             columns = {
@@ -308,6 +400,21 @@ async def startup():
                 )
 
         await conn.run_sync(add_card_set_reference_and_backfill)
+
+        def backfill_card_release_year(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if {"release_year", "card_set_id"}.issubset(columns):
+                sync_conn.exec_driver_sql(
+                    "UPDATE cards SET release_year = ("
+                    "SELECT card_sets.release_year FROM card_sets "
+                    "WHERE card_sets.id = cards.card_set_id"
+                    ") WHERE release_year IS NULL AND card_set_id IS NOT NULL"
+                )
+
+        await conn.run_sync(backfill_card_release_year)
 
         def add_missing_card_group_column(sync_conn):
             columns = {
@@ -562,11 +669,13 @@ async def get_owned_card_group(
 
 
 def parse_optional_form_int(
-    value: Optional[str],
+    value: object,
     field_name: str,
     minimum: Optional[int] = None,
 ) -> Optional[int]:
-    if value is None or not value.strip():
+    if not isinstance(value, (str, int)) or (
+        isinstance(value, str) and not value.strip()
+    ):
         return None
 
     try:
@@ -585,6 +694,84 @@ def parse_optional_form_int(
     return parsed_value
 
 
+def parse_form_float(
+    value: object,
+    field_name: str,
+    *,
+    default: float = 0.0,
+    minimum: Optional[float] = None,
+) -> float:
+    if value is None or (
+        isinstance(value, str) and not value.strip()
+    ):
+        return default
+    if not isinstance(value, (str, int, float)):
+        return default
+    try:
+        parsed_value = float(value)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be a number.",
+        ) from error
+    if not isfinite(parsed_value):
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be a finite number.",
+        )
+    if minimum is not None and parsed_value < minimum:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{field_name} must be at least {minimum}.",
+        )
+    return parsed_value
+
+
+def seed_pokemon_catalog(sync_conn) -> None:
+    existing_ids = set(
+        sync_conn.execute(text("SELECT pokedex_id FROM pokemons")).scalars()
+    )
+    new_pokemon = [
+        {
+            "pokedex_id": pokedex_id,
+            "name": name,
+            "name_en": name,
+        }
+        for pokedex_id, name in POKEDEX_BY_ID.items()
+        if pokedex_id not in existing_ids
+    ]
+    if new_pokemon:
+        sync_conn.execute(Pokemon.__table__.insert(), new_pokemon)
+
+
+def clean_optional_form_text(value: object) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
+
+
+def parse_card_type(value: object) -> str:
+    if not isinstance(value, str) or value not in CARD_TYPE_CLASSES:
+        raise HTTPException(status_code=422, detail="Choose a valid card type.")
+    return value
+
+
+def parse_energies_provided(value: object) -> Optional[int]:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    energies_provided = parse_optional_form_int(
+        value,
+        "Energies provided",
+        minimum=0,
+    )
+    if energies_provided is not None and energies_provided > 255:
+        raise HTTPException(
+            status_code=422,
+            detail="Energies provided must fit in one byte (0–255).",
+        )
+    return energies_provided
+
+
 async def get_or_create_card_set(
     db: AsyncSession,
     *,
@@ -592,6 +779,8 @@ async def get_or_create_card_set(
     code: Optional[str],
     language: Optional[str],
     release_year: Optional[int],
+    total_number: Optional[int] = None,
+    real_total_number: Optional[int] = None,
 ) -> Optional[CardSet]:
     provided_name = (name or "").strip()
     set_code = (code or "").strip() or None
@@ -618,6 +807,8 @@ async def get_or_create_card_set(
             code=set_code,
             language=set_language,
             release_year=release_year,
+            total_number=total_number,
+            real_total_number=real_total_number,
             list_of_images=[],
         )
         db.add(card_set)
@@ -627,6 +818,10 @@ async def get_or_create_card_set(
             card_set.name = provided_name
         if release_year is not None:
             card_set.release_year = release_year
+        if total_number is not None:
+            card_set.total_number = total_number
+        if real_total_number is not None:
+            card_set.real_total_number = real_total_number
         if card_set.list_of_images is None:
             card_set.list_of_images = []
     return card_set
@@ -737,6 +932,8 @@ async def list_cards(
             "bulk_ignored": bulk_ignored,
             "bulk_error": bulk_error,
             "user": current_user,
+            "card_language_flags": CARD_LANGUAGE_FLAGS,
+            "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
         }
     )
 
@@ -1065,7 +1262,11 @@ async def create_card_page(
             "groups": groups,
             "selected_group": selected_group,
             "card_conditions": CARD_CONDITIONS,
-            "pokemon_regions": POKEMON_REGIONS,
+            "card_languages": CARD_LANGUAGES,
+            "card_language_flags": CARD_LANGUAGE_FLAGS,
+            "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
+            "card_types": CARD_TYPES,
+            "pokemon_names": POKEMON_NAME_OPTIONS,
         }
     )
 
@@ -1123,7 +1324,7 @@ async def add_cards_from_images(
             with open(file_path, "wb") as image_file:
                 image_file.write(content)
 
-            db.add(Card(
+            db.add(PokemonCard(
                 name=name,
                 picture_path=f"uploads/{filename}",
                 color_value=color_value,
@@ -1292,7 +1493,7 @@ async def save_cropped_cards(
             written_paths.append(file_path)
             with open(file_path, "wb") as image_file:
                 image_file.write(content)
-            cards.append(Card(
+            cards.append(PokemonCard(
                 name=name,
                 picture_path=f"uploads/{filename}",
                 color_value=color_value,
@@ -1414,11 +1615,17 @@ async def download_cropped_cards(
 async def create_card(
     request: Request,
     name: str = Form(...),
+    card_type: Optional[str] = Form("pokemon"),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
-    pokedex_id: Optional[str] = Form(None),
-    evolution_line_id: Optional[str] = Form(None),
-    evolution_line_position: Optional[str] = Form(None, max_length=30),
+    energy_type: Optional[str] = Form(None, max_length=30),
+    color: Optional[str] = Form(None, max_length=30),
+    body_text: Optional[str] = Form(None),
+    extra_name_text: Optional[str] = Form(None, max_length=100),
+    flavor_text: Optional[str] = Form(None),
+    stage: Optional[str] = Form(None, max_length=30),
+    evolves_from: Optional[str] = Form(None),
+    evolves_to: Optional[str] = Form(None),
     condition: Optional[str] = Form(None, max_length=30),
     artist: Optional[str] = Form(None, max_length=100),
     is_ex: bool = Form(False),
@@ -1434,7 +1641,16 @@ async def create_card(
     set_code: Optional[str] = Form(None, max_length=30),
     is_dark: bool = Form(False),
     is_light: bool = Form(False),
+    is_acespec: bool = Form(False),
+    is_supporter: bool = Form(False),
+    is_tool: bool = Form(False),
+    is_stadium: bool = Form(False),
+    is_fossil: bool = Form(False),
+    is_special: bool = Form(False),
+    energies_provided: Optional[str] = Form(None),
     release_year: Optional[str] = Form(None),
+    total_number: Optional[str] = Form(None),
+    real_total_number: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
@@ -1443,25 +1659,30 @@ async def create_card(
     rarity: Optional[str] = Form(None),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
-    origin_region: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
+    number_in_set: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
     quantity: int = Form(1, ge=0),
-    value: float = Form(0.0, ge=0),
+    value: Optional[str] = Form(None),
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    pokedex_id = parse_optional_form_int(pokedex_id, "Pokédex ID")
-    evolution_line_id = parse_optional_form_int(
-        evolution_line_id,
-        "Evolution line ID",
+    selected_card_type = parse_card_type(
+        card_type if isinstance(card_type, str) else "pokemon"
     )
+    card_value = parse_form_float(value, "Value", minimum=0)
     release_year = parse_optional_form_int(release_year, "Release year")
+    total_number = parse_optional_form_int(total_number, "Set card total", minimum=0)
+    real_total_number = parse_optional_form_int(
+        real_total_number,
+        "Set real card total",
+        minimum=0,
+    )
     card_owner_id = parse_optional_form_int(
         card_owner_id,
         "Card owner ID",
@@ -1470,11 +1691,15 @@ async def create_card(
     rarity = parse_optional_form_int(rarity, "Rarity")
     hp = parse_optional_form_int(hp, "HP")
     level = parse_optional_form_int(level, "Level")
-    origin_region = parse_optional_form_int(origin_region, "Origin region")
+    energies_provided_value = parse_energies_provided(energies_provided)
 
     try:
-        energy_type_ids = parse_energy_types(energy_types)
-        normalized_condition = parse_card_condition(condition)
+        energy_type_ids = parse_energy_types(
+            energy_types if isinstance(energy_types, str) else None
+        )
+        normalized_condition = parse_card_condition(
+            condition if isinstance(condition, str) else None
+        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1485,6 +1710,8 @@ async def create_card(
         code=set_code,
         language=language,
         release_year=release_year,
+        total_number=total_number,
+        real_total_number=real_total_number,
     )
 
     # Handle image upload
@@ -1507,54 +1734,78 @@ async def create_card(
     
     # Parse extra_data
     extra_data_dict = {}
-    if extra_data:
+    if isinstance(extra_data, str) and extra_data:
         try:
             extra_data_dict = json.loads(extra_data)
         except:
             pass
     
-    new_card = Card(
-        name=name,
-        display_name=display_name.strip() or None if display_name else None,
-        language=language.strip() or None if language else None,
-        pokedex_id=pokedex_id,
-        evolution_line_id=evolution_line_id,
-        evolution_line_position=(evolution_line_position or "").strip() or None,
-        condition=normalized_condition,
-        artist=(artist or "").strip() or None,
-        is_ex=is_ex,
-        is_big_ex=is_big_ex,
-        is_mega=is_mega,
-        is_v=is_v,
-        is_vmax=is_vmax,
-        is_vstar=is_vstar,
-        is_delta_species=is_delta_species,
-        is_team_rocket=is_team_rocket,
-        is_shiny=is_shiny,
-        is_radiant=is_radiant,
-        is_dark=is_dark,
-        is_light=is_light,
-        stamp=(stamp or "").strip() or None,
-        holo_type=(holo_type or "").strip() or None,
-        card_owner_id=card_owner_id,
-        energy_types=energy_type_ids,
-        color_value=color_value if picture_path else None,
-        extra_text_name=(extra_text_name or "").strip() or None,
-        rarity=rarity,
-        hp=hp,
-        level=level,
-        origin_region=origin_region,
-        variant=variant,
-        card_set=card_set,
-        number=number,
-        collection_number=collection_number,
-        picture_path=picture_path,
-        quantity=quantity,
-        value=value,
-        extra_data=extra_data_dict,
-        owner_id=current_user.id,
-        group_id=group.id if group else None
-    )
+    card_values = {
+        "display_name": clean_optional_form_text(display_name),
+        "language": clean_optional_form_text(language),
+        "energy_type": clean_optional_form_text(energy_type),
+        "color": clean_optional_form_text(color),
+        "body_text": clean_optional_form_text(body_text),
+        "extra_name_text": (
+            clean_optional_form_text(extra_name_text)
+            or clean_optional_form_text(extra_text_name)
+        ),
+        "flavor_text": clean_optional_form_text(flavor_text),
+        "condition": normalized_condition,
+        "artist": clean_optional_form_text(artist),
+        "stamp": clean_optional_form_text(stamp),
+        "holo_type": clean_optional_form_text(holo_type),
+        "rarity": rarity,
+        "release_year": release_year,
+        "card_set": card_set,
+        "variant": clean_optional_form_text(variant),
+        "number": clean_optional_form_text(number_in_set)
+        or clean_optional_form_text(number),
+        "collection_number": clean_optional_form_text(collection_number),
+        "color_value": color_value if picture_path else None,
+        "picture_path": picture_path,
+        "quantity": quantity,
+        "value": card_value,
+        "owner_id": current_user.id,
+        "group_id": group.id if group else None,
+    }
+    if selected_card_type == "pokemon":
+        card_values.update({
+            "is_ex": is_ex is True,
+            "is_big_ex": is_big_ex is True,
+            "is_mega": is_mega is True,
+            "is_v": is_v is True,
+            "is_vmax": is_vmax is True,
+            "is_vstar": is_vstar is True,
+            "is_delta_species": is_delta_species is True,
+            "is_team_rocket": is_team_rocket is True,
+            "is_shiny": is_shiny is True,
+            "is_radiant": is_radiant is True,
+            "is_dark": is_dark is True,
+            "is_light": is_light is True,
+            "card_owner_id": card_owner_id,
+            "energy_types": energy_type_ids,
+            "hp": hp,
+            "level": level,
+            "stage": clean_optional_form_text(stage),
+            "evolves_from": clean_optional_form_text(evolves_from),
+            "evolves_to": clean_optional_form_text(evolves_to),
+            "extra_data": extra_data_dict,
+        })
+    elif selected_card_type == "trainer":
+        card_values.update({
+            "is_acespec": is_acespec is True,
+            "is_supporter": is_supporter is True,
+            "is_tool": is_tool is True,
+            "is_stadium": is_stadium is True,
+            "is_fossil": is_fossil is True,
+        })
+    else:
+        card_values.update({
+            "is_special": is_special is True,
+            "energies_provided": energies_provided_value,
+        })
+    new_card = CARD_TYPE_CLASSES[selected_card_type](name=name, **card_values)
     
     db.add(new_card)
     await db.commit()
@@ -1588,7 +1839,12 @@ async def edit_card_page(
             "groups": groups,
             "user": current_user,
             "card_conditions": CARD_CONDITIONS,
-            "pokemon_regions": POKEMON_REGIONS,
+            "card_languages": CARD_LANGUAGES,
+            "card_language_codes": CARD_LANGUAGE_CODES,
+            "card_language_flags": CARD_LANGUAGE_FLAGS,
+            "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
+            "card_types": CARD_TYPES,
+            "pokemon_names": POKEMON_NAME_OPTIONS,
         }
     )
 
@@ -1597,11 +1853,17 @@ async def edit_card(
     request: Request,
     card_id: int,
     name: str = Form(...),
+    card_type: Optional[str] = Form(None),
     display_name: Optional[str] = Form(None, max_length=100),
     language: Optional[str] = Form(None, max_length=30),
-    pokedex_id: Optional[str] = Form(None),
-    evolution_line_id: Optional[str] = Form(None),
-    evolution_line_position: Optional[str] = Form(None, max_length=30),
+    energy_type: Optional[str] = Form(None, max_length=30),
+    color: Optional[str] = Form(None, max_length=30),
+    body_text: Optional[str] = Form(None),
+    extra_name_text: Optional[str] = Form(None, max_length=100),
+    flavor_text: Optional[str] = Form(None),
+    stage: Optional[str] = Form(None, max_length=30),
+    evolves_from: Optional[str] = Form(None),
+    evolves_to: Optional[str] = Form(None),
     condition: Optional[str] = Form(None, max_length=30),
     artist: Optional[str] = Form(None, max_length=100),
     is_ex: bool = Form(False),
@@ -1617,7 +1879,16 @@ async def edit_card(
     set_code: Optional[str] = Form(None, max_length=30),
     is_dark: bool = Form(False),
     is_light: bool = Form(False),
+    is_acespec: bool = Form(False),
+    is_supporter: bool = Form(False),
+    is_tool: bool = Form(False),
+    is_stadium: bool = Form(False),
+    is_fossil: bool = Form(False),
+    is_special: bool = Form(False),
+    energies_provided: Optional[str] = Form(None),
     release_year: Optional[str] = Form(None),
+    total_number: Optional[str] = Form(None),
+    real_total_number: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
@@ -1626,14 +1897,14 @@ async def edit_card(
     rarity: Optional[str] = Form(None),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
-    origin_region: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
     variant: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
+    number_in_set: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
     quantity: int = Form(1, ge=0),
-    value: float = Form(0.0, ge=0),
+    value: Optional[str] = Form(None),
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
@@ -1649,12 +1920,21 @@ async def edit_card(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
 
-    pokedex_id = parse_optional_form_int(pokedex_id, "Pokédex ID")
-    evolution_line_id = parse_optional_form_int(
-        evolution_line_id,
-        "Evolution line ID",
+    current_card_type = getattr(card, "card_type", "pokemon") or "pokemon"
+    target_card_type = parse_card_type(
+        card_type if isinstance(card_type, str) else current_card_type
     )
+    is_pokemon_card = target_card_type == "pokemon"
+    is_trainer_card = target_card_type == "trainer"
+    is_energy_card = target_card_type == "energy"
+    card_value = parse_form_float(value, "Value", minimum=0)
     release_year = parse_optional_form_int(release_year, "Release year")
+    total_number = parse_optional_form_int(total_number, "Set card total", minimum=0)
+    real_total_number = parse_optional_form_int(
+        real_total_number,
+        "Set real card total",
+        minimum=0,
+    )
     card_owner_id = parse_optional_form_int(
         card_owner_id,
         "Card owner ID",
@@ -1663,11 +1943,15 @@ async def edit_card(
     rarity = parse_optional_form_int(rarity, "Rarity")
     hp = parse_optional_form_int(hp, "HP")
     level = parse_optional_form_int(level, "Level")
-    origin_region = parse_optional_form_int(origin_region, "Origin region")
+    energies_provided_value = parse_energies_provided(energies_provided)
 
     try:
-        energy_type_ids = parse_energy_types(energy_types)
-        normalized_condition = parse_card_condition(condition)
+        energy_type_ids = parse_energy_types(
+            energy_types if isinstance(energy_types, str) else None
+        )
+        normalized_condition = parse_card_condition(
+            condition if isinstance(condition, str) else None
+        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -1678,47 +1962,73 @@ async def edit_card(
         code=set_code,
         language=language,
         release_year=release_year,
+        total_number=total_number,
+        real_total_number=real_total_number,
     )
 
     # Update fields
     card.name = name
-    card.display_name = display_name.strip() or None if display_name else None
-    card.language = language.strip() or None if language else None
-    card.pokedex_id = pokedex_id
-    card.evolution_line_id = evolution_line_id
-    card.evolution_line_position = (evolution_line_position or "").strip() or None
+    card.display_name = clean_optional_form_text(display_name)
+    card.language = clean_optional_form_text(language)
+    card.energy_type = clean_optional_form_text(energy_type)
+    card.color = clean_optional_form_text(color)
+    card.body_text = clean_optional_form_text(body_text)
+    card.extra_name_text = (
+        clean_optional_form_text(extra_name_text)
+        or clean_optional_form_text(extra_text_name)
+    )
+    card.flavor_text = clean_optional_form_text(flavor_text)
     card.condition = normalized_condition
-    card.artist = (artist or "").strip() or None
-    card.is_ex = is_ex
-    card.is_big_ex = is_big_ex
-    card.is_mega = is_mega
-    card.is_v = is_v
-    card.is_vmax = is_vmax
-    card.is_vstar = is_vstar
-    card.is_delta_species = is_delta_species
-    card.is_team_rocket = is_team_rocket
-    card.is_shiny = is_shiny
-    card.is_radiant = is_radiant
-    card.is_dark = is_dark
-    card.is_light = is_light
-    card.stamp = (stamp or "").strip() or None
-    card.holo_type = (holo_type or "").strip() or None
-    card.card_owner_id = card_owner_id
-    card.energy_types = energy_type_ids
-    card.extra_text_name = (extra_text_name or "").strip() or None
+    card.artist = clean_optional_form_text(artist)
+    card.stamp = clean_optional_form_text(stamp)
+    card.holo_type = clean_optional_form_text(holo_type)
     card.rarity = rarity
-    card.hp = hp
-    card.level = level
-    card.origin_region = origin_region
+    card.release_year = release_year
     card.group_id = group.id if group else None
-    card.variant = variant
+    card.variant = clean_optional_form_text(variant)
     card.card_set = card_set
-    card.number = number
-    card.collection_number = collection_number
+    card.number = clean_optional_form_text(number_in_set) or clean_optional_form_text(number)
+    card.collection_number = clean_optional_form_text(collection_number)
     card.quantity = quantity
-    card.value = value
-    
-    if extra_data:
+    card.value = card_value
+
+    if is_pokemon_card:
+        for field_name, flag_value in (
+            ("is_ex", is_ex),
+            ("is_big_ex", is_big_ex),
+            ("is_mega", is_mega),
+            ("is_v", is_v),
+            ("is_vmax", is_vmax),
+            ("is_vstar", is_vstar),
+            ("is_delta_species", is_delta_species),
+            ("is_team_rocket", is_team_rocket),
+            ("is_shiny", is_shiny),
+            ("is_radiant", is_radiant),
+            ("is_dark", is_dark),
+            ("is_light", is_light),
+        ):
+            setattr(card, field_name, flag_value is True)
+        card.card_owner_id = card_owner_id
+        card.energy_types = energy_type_ids
+        card.hp = hp
+        card.level = level
+        card.stage = clean_optional_form_text(stage)
+        card.evolves_from = clean_optional_form_text(evolves_from)
+        card.evolves_to = clean_optional_form_text(evolves_to)
+    elif is_trainer_card:
+        for field_name, flag_value in (
+            ("is_acespec", is_acespec),
+            ("is_supporter", is_supporter),
+            ("is_tool", is_tool),
+            ("is_stadium", is_stadium),
+            ("is_fossil", is_fossil),
+        ):
+            setattr(card, field_name, flag_value is True)
+    elif is_energy_card:
+        card.is_special = is_special is True
+        card.energies_provided = energies_provided_value
+
+    if is_pokemon_card and isinstance(extra_data, str) and extra_data:
         try:
             card.extra_data = json.loads(extra_data)
         except:
@@ -1750,6 +2060,80 @@ async def edit_card(
         card.color_value = uploaded_color_value
     
     card.updated_at = datetime.utcnow()
+    if target_card_type != current_card_type:
+        replacement_values = {
+            "display_name": card.display_name,
+            "language": card.language,
+            "energy_type": card.energy_type,
+            "variant": card.variant,
+            "number": card.number,
+            "collection_number": card.collection_number,
+            "condition": card.condition,
+            "artist": card.artist,
+            "stamp": card.stamp,
+            "holo_type": card.holo_type,
+            "color": card.color,
+            "body_text": card.body_text,
+            "extra_name_text": card.extra_name_text,
+            "flavor_text": card.flavor_text,
+            "rarity": card.rarity,
+            "release_year": card.release_year,
+            "color_value": card.color_value,
+            "picture_path": card.picture_path,
+            "quantity": card.quantity,
+            "value": card.value,
+            "created_at": card.created_at,
+            "updated_at": card.updated_at,
+            "owner_id": card.owner_id,
+            "card_set": card.card_set,
+            "group_id": card.group_id,
+        }
+        if is_pokemon_card:
+            replacement_values.update({
+                "is_ex": is_ex is True,
+                "is_big_ex": is_big_ex is True,
+                "is_mega": is_mega is True,
+                "is_v": is_v is True,
+                "is_vmax": is_vmax is True,
+                "is_vstar": is_vstar is True,
+                "is_delta_species": is_delta_species is True,
+                "is_team_rocket": is_team_rocket is True,
+                "is_shiny": is_shiny is True,
+                "is_radiant": is_radiant is True,
+                "is_dark": is_dark is True,
+                "is_light": is_light is True,
+                "card_owner_id": card_owner_id,
+                "energy_types": energy_type_ids,
+                "hp": hp,
+                "level": level,
+                "stage": clean_optional_form_text(stage),
+                "evolves_from": clean_optional_form_text(evolves_from),
+                "evolves_to": clean_optional_form_text(evolves_to),
+                "extra_data": getattr(card, "extra_data", None),
+            })
+        elif is_trainer_card:
+            replacement_values.update({
+                "is_acespec": is_acespec is True,
+                "is_supporter": is_supporter is True,
+                "is_tool": is_tool is True,
+                "is_stadium": is_stadium is True,
+                "is_fossil": is_fossil is True,
+            })
+        else:
+            replacement_values.update({
+                "is_special": is_special is True,
+                "energies_provided": energies_provided_value,
+            })
+
+        replacement = CARD_TYPE_CLASSES[target_card_type](
+            name=card.name,
+            **replacement_values,
+        )
+        db.add(replacement)
+        await db.flush()
+        await db.delete(card)
+        card = replacement
+
     await db.commit()
 
     accept_header = getattr(request, "headers", {}).get("accept", "").lower()
@@ -1757,12 +2141,18 @@ async def edit_card(
         return {
             "id": card.id,
             "name": card.name,
+            "card_type": getattr(card, "card_type", "pokemon"),
             "display_name": card.display_name,
             "language": card.language,
+            "energy_type": card.energy_type,
+            "color": card.color,
+            "body_text": card.body_text,
+            "extra_name_text": card.extra_name_text,
+            "flavor_text": card.flavor_text,
             "variant": card.variant,
             "collection_name": card.card_set.name if card.card_set else None,
             "set_code": card.card_set.code if card.card_set else None,
-            "release_year": (
+            "release_year": card.release_year if card.release_year is not None else (
                 card.card_set.release_year if card.card_set else None
             ),
             "number": card.number,
@@ -1791,7 +2181,7 @@ async def edit_card(
             ),
         }
     
-    return RedirectResponse(url=f"/cards/{card_id}", status_code=303)
+    return RedirectResponse(url=f"/cards/{card.id}", status_code=303)
 
 @app.get("/cards/{card_id}", response_class=HTMLResponse)
 async def card_detail_page(
@@ -1804,6 +2194,7 @@ async def card_detail_page(
         select(Card).options(
             selectinload(Card.group),
             selectinload(Card.card_set),
+            selectinload(Card.pokemons_in_art),
         ).where(
             Card.id == card_id,
             Card.owner_id == current_user.id,
@@ -1819,7 +2210,6 @@ async def card_detail_page(
             "request": request,
             "user": current_user,
             "card": card,
-            "pokemon_region_names": POKEMON_REGION_NAMES,
             "has_image": bool(
                 card.picture_path
                 and os.path.exists(f"static/{card.picture_path}")

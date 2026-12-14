@@ -19,7 +19,7 @@ from app.card_metadata import (
     parse_card_condition,
     parse_energy_types,
 )
-from app.models import Card
+from app.models import PokemonCard
 
 
 class CardMetadataTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class CardMetadataTests(unittest.TestCase):
 
     def test_model_rejects_duplicate_energy_type_ids(self):
         with self.assertRaisesRegex(ValueError, "cannot contain duplicates"):
-            Card(energy_types=[4, 4])
+            PokemonCard(energy_types=[4, 4])
 
     def test_card_condition_accepts_only_the_preset_values(self):
         for condition in CARD_CONDITIONS:

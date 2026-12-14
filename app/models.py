@@ -8,10 +8,12 @@ from sqlalchemy import (
     Integer,
     JSON,
     String,
+    Table,
+    Text,
     UniqueConstraint,
     false,
 )
-from sqlalchemy.orm import relationship, validates
+from sqlalchemy.orm import relationship, synonym, validates
 from sqlalchemy.sql import func
 from app.database import Base
 from app.card_metadata import validate_energy_type_ids
@@ -80,53 +82,109 @@ class CardSet(Base):
     release_year = Column(Integer, nullable=True)
     list_of_images = Column(JSON, nullable=True, default=list)
 
+    total_number = synonym("display_card_total")
+    real_total_number = synonym("real_card_total")
+
     cards = relationship("Card", back_populates="card_set")
+
+
+card_pokemon_association = Table(
+    "card_pokemons",
+    Base.metadata,
+    Column(
+        "card_id",
+        Integer,
+        ForeignKey("cards.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "pokemon_id",
+        Integer,
+        ForeignKey("pokemons.pokedex_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+
+class Pokemon(Base):
+    __tablename__ = "pokemons"
+
+    pokedex_id = Column(Integer, primary_key=True)
+    name = Column(String(100), nullable=False)
+    name_ptbr = Column(String(100), nullable=True)
+    name_en = Column(String(100), nullable=True)
+    name_es = Column(String(100), nullable=True)
+    name_jp = Column(String(100), nullable=True)
+    name_fr = Column(String(100), nullable=True)
+    name_kr = Column(String(100), nullable=True)
+    name_cn = Column(String(100), nullable=True)
+    name_de = Column(String(100), nullable=True)
+    name_it = Column(String(100), nullable=True)
+    is_baby = Column(Boolean, nullable=True)
+    evolution_line_dex_id = Column(
+        Integer,
+        ForeignKey("pokemons.pokedex_id"),
+        nullable=True,
+    )
+    evolution_line_position = Column(String(30), nullable=True)
+    origin_region = Column(Integer, nullable=True)
+    types = Column(JSON, nullable=True)
+
+    cards = relationship(
+        "Card",
+        secondary=card_pokemon_association,
+        back_populates="pokemons_in_art",
+    )
+
+    @validates("types")
+    def validate_types(self, _key, value):
+        del _key
+        if value is None:
+            return None
+        if not isinstance(value, list) or len(value) > 2:
+            raise ValueError("A Pokémon can have at most two types.")
+        if any(not isinstance(pokemon_type, str) or not pokemon_type.strip() for pokemon_type in value):
+            raise ValueError("Pokémon types must be non-empty text values.")
+        return [pokemon_type.strip() for pokemon_type in value]
 
 
 class Card(Base):
     __tablename__ = "cards"
-    
+
     id = Column(Integer, primary_key=True, index=True)
+    card_type = Column(
+        String(16),
+        nullable=False,
+        default="card",
+        server_default="card",
+        index=True,
+    )
     name = Column(String(100), nullable=False)
     display_name = Column(String(100), nullable=True)
     language = Column(String(30), nullable=True)
+    energy_type = Column(String(30), nullable=True)
     variant = Column(String(50), nullable=True)
     number = Column(String(20), nullable=True)
+    number_in_set = synonym("number")
     collection_number = Column(String(20), nullable=True)
-    pokedex_id = Column(Integer, nullable=True)
-    evolution_line_id = Column(Integer, nullable=True)
-    evolution_line_position = Column(String(30), nullable=True)
     condition = Column(String(30), nullable=True)
     artist = Column(String(100), nullable=True)
-    is_ex = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_big_ex = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_mega = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_v = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_vmax = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_vstar = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_delta_species = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_team_rocket = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_shiny = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_radiant = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_dark = Column(Boolean, nullable=False, default=False, server_default=false())
-    is_light = Column(Boolean, nullable=False, default=False, server_default=false())
     stamp = Column(String(50), nullable=True)
     holo_type = Column(String(50), nullable=True, default=None)
-    card_owner_id = Column(Integer, nullable=True)
-    energy_types = Column(JSON, nullable=True)
-    color_value = Column(JSON, nullable=True)
-    extra_text_name = Column(String(100), nullable=True)
+    color = Column(String(30), nullable=True)
+    body_text = Column(Text, nullable=True)
+    extra_name_text = Column(String(100), nullable=True)
+    extra_text_name = synonym("extra_name_text")
+    flavor_text = Column(Text, nullable=True)
     rarity = Column(Integer, nullable=True)
-    hp = Column(Integer, nullable=True)
-    level = Column(Integer, nullable=True)
-    origin_region = Column(Integer, nullable=True)
+    release_year = Column(Integer, nullable=True)
+    color_value = Column(JSON, nullable=True)
     picture_path = Column(String(255), nullable=True)
     quantity = Column(Integer, default=1)
     value = Column(Float, default=0.0)
-    extra_data = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
-    
+
     # Foreign Keys
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     card_set_id = Column(
@@ -145,8 +203,62 @@ class Card(Base):
     owner = relationship("User", back_populates="cards")
     card_set = relationship("CardSet", back_populates="cards")
     group = relationship("CardGroup", back_populates="cards")
+    pokemons_in_art = relationship(
+        "Pokemon",
+        secondary=card_pokemon_association,
+        back_populates="cards",
+    )
+
+    __mapper_args__ = {
+        "polymorphic_on": card_type,
+        "polymorphic_identity": "card",
+        "with_polymorphic": "*",
+    }
+
+
+class PokemonCard(Card):
+    is_ex = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_big_ex = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_bigEX = synonym("is_big_ex")
+    is_mega = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_v = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_vmax = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_vstar = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_delta_species = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_team_rocket = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_shiny = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_radiant = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_dark = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_light = Column(Boolean, nullable=False, default=False, server_default=false())
+    card_owner_id = Column(Integer, nullable=True)
+    energy_types = Column(JSON, nullable=True)
+    hp = Column(Integer, nullable=True)
+    level = Column(Integer, nullable=True)
+    stage = Column(String(30), nullable=True)
+    evolves_from = Column(Text, nullable=True)
+    evolves_to = Column(Text, nullable=True)
+    extra_data = Column(JSON, nullable=True)
+
+    __mapper_args__ = {"polymorphic_identity": "pokemon"}
 
     @validates("energy_types")
     def validate_energy_types(self, _key, value):
         del _key
         return validate_energy_type_ids(value)
+
+
+class TrainerCard(Card):
+    is_acespec = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_supporter = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_tool = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_stadium = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_fossil = Column(Boolean, nullable=False, default=False, server_default=false())
+
+    __mapper_args__ = {"polymorphic_identity": "trainer"}
+
+
+class EnergyCard(Card):
+    is_special = Column(Boolean, nullable=False, default=False, server_default=false())
+    energies_provided = Column(Integer, nullable=True)
+
+    __mapper_args__ = {"polymorphic_identity": "energy"}

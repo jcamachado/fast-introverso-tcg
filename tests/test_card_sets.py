@@ -11,7 +11,7 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("card_set_id", Card.__table__.columns)
         self.assertNotIn("collection_name", Card.__table__.columns)
         self.assertNotIn("set_code", Card.__table__.columns)
-        self.assertNotIn("release_year", Card.__table__.columns)
+        self.assertIn("release_year", Card.__table__.columns)
         for field in (
             "name",
             "code",
@@ -23,6 +23,9 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(field=field):
                 self.assertIn(field, CardSet.__table__.columns)
+        card_set = CardSet(name="Test", total_number=100, real_total_number=110)
+        self.assertEqual(card_set.display_card_total, 100)
+        self.assertEqual(card_set.real_card_total, 110)
 
     async def test_resolver_creates_a_set_from_legacy_form_fields(self):
         db = SimpleNamespace(
@@ -39,6 +42,8 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
             code="base1",
             language="English",
             release_year=1999,
+            total_number=180,
+            real_total_number=200,
         )
 
         self.assertIsInstance(card_set, CardSet)
@@ -46,6 +51,8 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card_set.code, "base1")
         self.assertEqual(card_set.language, "English")
         self.assertEqual(card_set.release_year, 1999)
+        self.assertEqual(card_set.total_number, 180)
+        self.assertEqual(card_set.real_total_number, 200)
         self.assertEqual(card_set.list_of_images, [])
         db.add.assert_called_once_with(card_set)
         db.flush.assert_awaited_once()

@@ -2,13 +2,127 @@
 
 {% block title %}Edit Card{% endblock %}
 
+{% block custom_styles %}
+    .card-editor-form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+        align-items: start;
+        gap: 0.85rem 1rem;
+    }
+
+    .card-editor-form > .mb-3,
+    .card-editor-form > .form-group {
+        margin: 0 !important;
+        min-width: 0;
+    }
+
+    .card-editor-form > section[data-card-fields] {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+        align-content: start;
+        gap: 0.75rem 1rem;
+        margin: 0 !important;
+    }
+
+    .card-editor-form > section[data-card-fields] .row {
+        grid-column: 1 / -1;
+        width: 100%;
+        margin-inline: 0;
+    }
+
+    .card-editor-form [data-card-fields][hidden] {
+        display: none !important;
+    }
+
+    .card-editor-form label {
+        font-size: 0.92rem;
+        font-weight: 600;
+    }
+
+    .card-editor-form .form-group > label,
+    .card-editor-form > .mb-3 > label {
+        display: block;
+        margin-bottom: 0.35rem;
+    }
+
+    .card-editor-form input:not([type="checkbox"]):not([type="file"]),
+    .card-editor-form textarea {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        padding: 0.5rem 0.7rem;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        background: #fff;
+        color: var(--ink);
+    }
+
+    .card-editor-form input:not([type="checkbox"]):not([type="file"]):focus,
+    .card-editor-form textarea:focus,
+    .card-editor-form select:focus {
+        border-color: var(--brand);
+        outline: 0;
+        box-shadow: 0 0 0 0.2rem rgba(49, 87, 213, 0.14);
+    }
+
+    .card-editor-form textarea {
+        min-height: 5.5rem;
+        resize: vertical;
+    }
+
+    .language-control {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .language-flag-preview {
+        width: 1.65rem;
+        height: 1.65rem;
+        flex: 0 0 1.65rem;
+        border: 1px solid var(--border);
+        border-radius: 50%;
+        background: #f1f3f7;
+        object-fit: contain;
+    }
+
+    .language-emoji-preview {
+        flex: 0 0 1.65rem;
+        font-size: 1.35rem;
+        line-height: 1;
+        text-align: center;
+    }
+{% endblock %}
+
 {% block content %}
 <h1>Edit Card</h1>
 <div class="surface p-4">
-    <form method="post" enctype="multipart/form-data">
+    <form class="card-editor-form" method="post" enctype="multipart/form-data">
+        <div class="mb-3">
+            <label class="form-label" for="card-type">Card type</label>
+            <select id="card-type" name="card_type" class="form-select">
+                {% for card_type in card_types %}
+                <option value="{{ card_type.code }}" {% if card.card_type == card_type.code %}selected{% endif %}>
+                    {{ card_type.name }}
+                </option>
+                {% endfor %}
+            </select>
+            <div class="form-text">
+                Changing the type creates a new card entry. Shared details are kept, but type-specific details may be lost.
+            </div>
+        </div>
         <div class="form-group">
-            <label>Name:</label>
-            <input type="text" name="name" value="{{ card.name }}" required>
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <label class="mb-0" for="card-name">Card name</label>
+                <span id="pokedex-id-indicator" class="badge text-bg-secondary" hidden></span>
+            </div>
+            <input id="card-name" type="text" name="name" value="{{ card.name }}" autocomplete="off" required>
+            <datalist id="pokemon-name-options">
+                {% for pokemon in pokemon_names %}
+                <option value="{{ pokemon.name }}" data-pokedex-id="{{ pokemon.id }}"></option>
+                {% endfor %}
+            </datalist>
         </div>
         <div class="form-group mb-3">
             <label for="display-name">Display name:</label>
@@ -22,45 +136,46 @@
         </div>
         <div class="form-group mb-3">
             <label for="card-language">Card language:</label>
-            <input
-                id="card-language"
-                type="text"
-                name="language"
-                maxlength="30"
-                value="{{ card.language or '' }}"
-                placeholder="e.g. English or Japanese"
-            >
+            <div class="language-control">
+                <select id="card-language" name="language" class="form-select">
+                    <option value="" data-flag="" data-emoji="">Select a language</option>
+                    {% if card.language and card.language not in card_language_codes %}
+                    <option
+                        value="{{ card.language }}"
+                        data-flag="{{ card_language_flags.get(card.language|lower, '') }}"
+                        data-emoji="{{ card_language_flag_emojis.get(card.language|lower, '') }}"
+                        selected
+                    >
+                        {{ card.language }}
+                    </option>
+                    {% endif %}
+                    {% for language in card_languages %}
+                    <option
+                        value="{{ language.code }}"
+                        data-flag="{{ card_language_flags.get(language.code|lower, '') }}"
+                        data-emoji="{{ card_language_flag_emojis.get(language.code|lower, '') }}"
+                        {% if card.language == language.code %}selected{% endif %}
+                    >{{ language.name }}</option>
+                    {% endfor %}
+                </select>
+                <img id="card-language-flag" class="language-flag-preview" alt="" hidden>
+                <span id="card-language-emoji" class="language-emoji-preview" aria-hidden="true" hidden></span>
+            </div>
+        </div>
+        <section data-card-fields="pokemon">
+        <div class="form-group mb-3">
+            <label for="pokemon-stage">Stage:</label>
+            <input id="pokemon-stage" type="text" name="stage" value="{{ card.stage or '' }}">
         </div>
         <div class="form-group mb-3">
-            <label for="pokedex-id">Pokédex ID:</label>
-            <input
-                id="pokedex-id"
-                type="number"
-                name="pokedex_id"
-                step="1"
-                value="{{ card.pokedex_id if card.pokedex_id is not none else '' }}"
-            >
+            <label for="evolves-from">Evolves from:</label>
+            <input id="evolves-from" type="text" name="evolves_from" value="{{ card.evolves_from or '' }}">
         </div>
         <div class="form-group mb-3">
-            <label for="evolution-line-id">Evolution line ID:</label>
-            <input
-                id="evolution-line-id"
-                type="number"
-                name="evolution_line_id"
-                step="1"
-                value="{{ card.evolution_line_id if card.evolution_line_id is not none else '' }}"
-            >
+            <label for="evolves-to">Evolves to:</label>
+            <input id="evolves-to" type="text" name="evolves_to" value="{{ card.evolves_to or '' }}">
         </div>
-        <div class="form-group mb-3">
-            <label for="evolution-line-position">Evolution line position:</label>
-            <input
-                id="evolution-line-position"
-                type="text"
-                name="evolution_line_position"
-                maxlength="30"
-                value="{{ card.evolution_line_position or '' }}"
-            >
-        </div>
+        </section>
         <div class="form-group mb-3">
             <label for="condition">Condition:</label>
             <select id="condition" name="condition">
@@ -75,6 +190,26 @@
         <div class="form-group mb-3">
             <label for="artist">Artist:</label>
             <input id="artist" type="text" name="artist" maxlength="100" value="{{ card.artist or '' }}">
+        </div>
+        <div class="form-group mb-3" data-card-fields="pokemon,energy">
+            <label for="energy-type">Energy type:</label>
+            <input id="energy-type" type="text" name="energy_type" maxlength="30" value="{{ card.energy_type or '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="color">Color:</label>
+            <input id="color" type="text" name="color" maxlength="30" value="{{ card.color or '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="body-text">Body text:</label>
+            <textarea id="body-text" name="body_text" class="form-control" rows="3">{{ card.body_text or '' }}</textarea>
+        </div>
+        <div class="form-group mb-3">
+            <label for="extra-name-text">Extra name text:</label>
+            <input id="extra-name-text" type="text" name="extra_name_text" maxlength="100" value="{{ card.extra_name_text or '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="flavor-text">Flavor text:</label>
+            <textarea id="flavor-text" name="flavor_text" class="form-control" rows="2">{{ card.flavor_text or '' }}</textarea>
         </div>
         <div class="form-group mb-3">
             <label for="set-name">Set name:</label>
@@ -92,7 +227,23 @@
         </div>
         <div class="form-group mb-3">
             <label for="release-year">Release year:</label>
-            <input id="release-year" type="number" name="release_year" step="1" value="{{ card.card_set.release_year if card.card_set and card.card_set.release_year is not none else '' }}">
+            <input id="release-year" type="number" name="release_year" step="1" value="{{ card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set else '') }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="total-number">Set card total:</label>
+            <input id="total-number" type="number" name="total_number" min="0" step="1" value="{{ card.card_set.total_number if card.card_set and card.card_set.total_number is not none else '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="real-total-number">Set real card total:</label>
+            <input id="real-total-number" type="number" name="real_total_number" min="0" step="1" value="{{ card.card_set.real_total_number if card.card_set and card.card_set.real_total_number is not none else '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="number-in-set">Number in set:</label>
+            <input id="number-in-set" type="text" name="number_in_set" value="{{ card.number_in_set or '' }}">
+        </div>
+        <div class="form-group mb-3">
+            <label for="collection-number">Collection number:</label>
+            <input id="collection-number" type="text" name="collection_number" value="{{ card.collection_number or '' }}">
         </div>
         <div class="form-group mb-3">
             <label for="stamp">Stamp:</label>
@@ -102,6 +253,11 @@
             <label for="holo-type">Holo type:</label>
             <input id="holo-type" type="text" name="holo_type" maxlength="50" value="{{ card.holo_type or '' }}">
         </div>
+        <div class="form-group mb-3">
+            <label for="rarity">Rarity:</label>
+            <input id="rarity" type="number" name="rarity" step="1" value="{{ card.rarity if card.rarity is not none else '' }}">
+        </div>
+        <section data-card-fields="pokemon">
         <div class="form-group mb-3">
             <label for="card-owner-id">Card owner ID:</label>
             <input id="card-owner-id" type="number" name="card_owner_id" min="1" step="1" value="{{ card.card_owner_id if card.card_owner_id is not none else '' }}">
@@ -118,34 +274,12 @@
             <div class="form-text">Enter unique IDs separated by commas.</div>
         </div>
         <div class="form-group mb-3">
-            <label for="extra-text-name">Extra text name:</label>
-            <input id="extra-text-name" type="text" name="extra_text_name" maxlength="100" value="{{ card.extra_text_name or '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="rarity">Rarity:</label>
-            <input id="rarity" type="number" name="rarity" step="1" value="{{ card.rarity if card.rarity is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
             <label for="hp">HP:</label>
             <input id="hp" type="number" name="hp" step="1" value="{{ card.hp if card.hp is not none else '' }}">
         </div>
         <div class="form-group mb-3">
             <label for="level">Level:</label>
             <input id="level" type="number" name="level" step="1" value="{{ card.level if card.level is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="origin-region">Origin region:</label>
-            <select id="origin-region" name="origin_region">
-                <option value="" {% if card.origin_region is none %}selected{% endif %}>Select a region</option>
-                {% if card.origin_region is not none and card.origin_region not in pokemon_region_names %}
-                <option value="{{ card.origin_region }}" selected>{{ card.origin_region }}</option>
-                {% endif %}
-                {% for region in pokemon_regions %}
-                <option value="{{ region.id }}" {% if card.origin_region == region.id %}selected{% endif %}>
-                    {{ region.name }}
-                </option>
-                {% endfor %}
-            </select>
         </div>
         <div class="row g-2 mb-3">
             {% for field, label in [
@@ -163,9 +297,39 @@
             </div>
             {% endfor %}
         </div>
+        <div class="form-group mb-3">
+            <label for="extra-data">Legacy extra data (JSON):</label>
+            <textarea id="extra-data" name="extra_data" class="form-control" rows="3">{{ card.extra_data|tojson if card.extra_data else '' }}</textarea>
+        </div>
+        </section>
+        <section data-card-fields="trainer">
+        <div class="row g-2 mb-3">
+            {% for field, label in [
+                ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
+                ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
+            ] %}
+            <div class="col-6 col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}" {% if card|attr(field) %}checked{% endif %}>
+                    <label class="form-check-label" for="{{ field }}">{{ label }}</label>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        </section>
+        <section data-card-fields="energy">
+        <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" name="is_special" id="is-special" {% if card.is_special %}checked{% endif %}>
+            <label class="form-check-label" for="is-special">Special energy</label>
+        </div>
+        <div class="form-group mb-3">
+            <label for="energies-provided">Energies provided:</label>
+            <input id="energies-provided" type="number" name="energies_provided" min="0" max="255" step="1" value="{{ card.energies_provided if card.energies_provided is not none else '' }}">
+        </div>
+        </section>
         <div class="form-group">
             <label for="card-group">Group:</label>
-            <select id="card-group" name="group_id">
+            <select id="card-group" name="group_id" class="form-select">
                 <option value="">No group</option>
                 {% for group in groups %}
                 <option value="{{ group.id }}" {% if card.group_id == group.id %}selected{% endif %}>
@@ -175,12 +339,12 @@
             </select>
         </div>
         <div class="form-group">
-            <label>Variant:</label>
-            <input type="text" name="variant" value="{{ card.variant or '' }}">
+            <label for="variant">Variant:</label>
+            <input id="variant" type="text" name="variant" value="{{ card.variant or '' }}">
         </div>
         <div class="form-group mb-3">
             <label>Value (R$):</label>
-            <input type="number" name="value" value="{{ card.value }}" step="0.01" min="0">
+            <input type="number" name="value" value="{{ card.value or 0 }}" step="0.01" min="0">
         </div>
         <div class="form-group mb-3">
             <label>Quantity:</label>
@@ -197,8 +361,91 @@
             {% endif %}
             <input type="file" name="picture" accept="image/*">
         </div>
-        <button type="submit">Update Card</button>
-        <a href="/cards" class="btn-back">Cancel</a>
+        <button type="submit" class="btn btn-primary">Update Card</button>
+        <a href="/cards" class="btn btn-outline-secondary">Cancel</a>
     </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const cardTypeSelect = document.getElementById("card-type");
+    const cardTypeSections = document.querySelectorAll("[data-card-fields]");
+    const cardLanguageSelect = document.getElementById("card-language");
+    const cardLanguageFlag = document.getElementById("card-language-flag");
+    const cardLanguageEmoji = document.getElementById("card-language-emoji");
+    const pokemonNameInput = document.getElementById("card-name");
+    const pokedexIdIndicator = document.getElementById("pokedex-id-indicator");
+    const pokemonNameOptions = Array.from(
+        document.querySelectorAll("#pokemon-name-options option")
+    );
+    const pokemonIdByName = new Map(
+        pokemonNameOptions.map((option) => [
+            normalizePokemonName(option.value),
+            option.dataset.pokedexId
+        ])
+    );
+
+    function normalizePokemonName(name) {
+        return name.normalize("NFKD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .trim()
+            .replace(/\s+/g, " ")
+            .toLocaleLowerCase();
+    }
+
+    function updatePokedexIdIndicator() {
+        const pokedexId = cardTypeSelect.value === "pokemon"
+            ? pokemonIdByName.get(normalizePokemonName(pokemonNameInput.value))
+            : null;
+        if (!pokedexId) {
+            pokedexIdIndicator.textContent = "";
+            pokedexIdIndicator.hidden = true;
+            return;
+        }
+        pokedexIdIndicator.textContent = `#${pokedexId}`;
+        pokedexIdIndicator.hidden = false;
+    }
+
+    function updateCardTypeFields() {
+        for (const section of cardTypeSections) {
+            const visibleTypes = section.dataset.cardFields.split(",").map((type) => type.trim());
+            const hidden = !visibleTypes.includes(cardTypeSelect.value);
+            section.hidden = hidden;
+            for (const field of section.querySelectorAll("input, select, textarea")) {
+                field.disabled = hidden;
+            }
+        }
+        if (cardTypeSelect.value === "pokemon") {
+            pokemonNameInput.setAttribute("list", "pokemon-name-options");
+        } else {
+            pokemonNameInput.removeAttribute("list");
+        }
+        updatePokedexIdIndicator();
+    }
+
+    function updateCardLanguageFlag() {
+        const selectedOption = cardLanguageSelect.selectedOptions[0];
+        const flag = selectedOption?.dataset.flag;
+        const emoji = selectedOption?.dataset.emoji;
+        if (!flag) {
+            cardLanguageFlag.hidden = true;
+            cardLanguageFlag.removeAttribute("src");
+        } else {
+            cardLanguageFlag.src = flag;
+            cardLanguageFlag.alt = "";
+            cardLanguageFlag.title = selectedOption.textContent.trim();
+            cardLanguageFlag.hidden = false;
+        }
+        cardLanguageEmoji.textContent = emoji || "";
+        cardLanguageEmoji.hidden = Boolean(flag) || !emoji;
+    }
+
+    cardTypeSelect.addEventListener("change", updateCardTypeFields);
+    pokemonNameInput.addEventListener("input", updatePokedexIdIndicator);
+    pokemonNameInput.addEventListener("change", updatePokedexIdIndicator);
+    cardLanguageSelect.addEventListener("change", updateCardLanguageFlag);
+    updateCardTypeFields();
+    updateCardLanguageFlag();
+</script>
 {% endblock %}

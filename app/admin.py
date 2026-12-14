@@ -4,7 +4,14 @@ from fastadmin import ModelAdmin, register, fastapi_app
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.models import User, Card, CardSet
+from app.models import (
+    EnergyCard,
+    Pokemon,
+    PokemonCard,
+    TrainerCard,
+    User,
+    CardSet,
+)
 from app.auth import get_current_user
 from datetime import datetime
 
@@ -85,7 +92,7 @@ class UserAdmin(ModelAdmin):
 # ===== CARD ADMIN =====
 @register
 class CardAdmin(ModelAdmin):
-    model = Card
+    model = PokemonCard
     icon = "fa-id-card"
     list_display = ["id", "name", "display_name", "language", "variant", "card_set", "quantity", "value", "owner", "created_at"]
     list_display_links = ["id", "name"]
@@ -96,20 +103,22 @@ class CardAdmin(ModelAdmin):
     
     fields = [
         "name", "variant", "card_set", "number", "collection_number",
-        "display_name", "language", "pokedex_id", "evolution_line_id",
-        "evolution_line_position", "condition", "artist", "is_ex", "is_big_ex",
+        "display_name", "language",
+        "energy_type", "color", "body_text", "extra_name_text", "flavor_text",
+        "release_year", "condition", "artist", "is_ex", "is_big_ex",
         "is_mega", "is_v", "is_vmax", "is_vstar", "is_delta_species",
         "is_team_rocket", "is_shiny", "is_radiant", "is_dark",
         "is_light", "stamp", "holo_type", "card_owner_id",
-        "energy_types", "color_value", "extra_text_name", "rarity", "hp",
-        "level", "origin_region", "quantity", "value", "owner",
+        "energy_types", "color_value", "rarity", "hp",
+        "level", "stage", "evolves_from", "evolves_to",
+        "quantity", "value", "owner",
         "picture_path", "extra_data",
         "created_at", "updated_at"
     ]
     readonly_fields = ["id", "created_at", "updated_at"]
     
     # Custom display
-    async def owner(self, request: Request, obj: Card):
+    async def owner(self, request: Request, obj: PokemonCard):
         """Display owner name instead of ID"""
         return f"User #{obj.owner_id}" if obj.owner_id else "Unknown"
     
@@ -126,6 +135,71 @@ class CardAdmin(ModelAdmin):
             "total_users": await session.scalar(select(User).count()),
         })
         return context
+
+
+@register
+class PokemonAdmin(ModelAdmin):
+    model = Pokemon
+    icon = "fa-paw"
+    list_display = ["pokedex_id", "name", "is_baby", "origin_region"]
+    list_display_links = ["pokedex_id", "name"]
+    search_fields = ["name", "name_en", "name_ptbr"]
+    list_filter = ["is_baby", "origin_region"]
+    ordering = ["pokedex_id"]
+    fields = [
+        "pokedex_id",
+        "name",
+        "name_ptbr",
+        "name_en",
+        "name_es",
+        "name_jp",
+        "name_fr",
+        "name_kr",
+        "name_cn",
+        "name_de",
+        "name_it",
+        "is_baby",
+        "evolution_line_dex_id",
+        "evolution_line_position",
+        "origin_region",
+        "types",
+    ]
+    readonly_fields = ["pokedex_id"]
+
+
+@register
+class TrainerCardAdmin(ModelAdmin):
+    model = TrainerCard
+    icon = "fa-id-card"
+    list_display = ["id", "name", "display_name", "language", "card_set", "quantity", "value"]
+    list_display_links = ["id", "name"]
+    search_fields = ["name", "display_name", "language", "number"]
+    list_filter = ["created_at", "owner_id"]
+    fields = [
+        "name", "display_name", "language", "card_set", "number", "condition",
+        "artist", "holo_type", "stamp",
+        "color", "body_text", "extra_name_text", "flavor_text", "rarity",
+        "is_acespec", "is_supporter", "is_tool", "is_stadium", "is_fossil",
+        "quantity", "value", "owner",
+    ]
+    readonly_fields = ["id", "created_at", "updated_at"]
+
+
+@register
+class EnergyCardAdmin(ModelAdmin):
+    model = EnergyCard
+    icon = "fa-id-card"
+    list_display = ["id", "name", "display_name", "energy_type", "is_special", "quantity", "value"]
+    list_display_links = ["id", "name"]
+    search_fields = ["name", "display_name", "energy_type", "number"]
+    list_filter = ["created_at", "owner_id"]
+    fields = [
+        "name", "display_name", "language", "energy_type", "is_special",
+        "energies_provided", "card_set", "number",
+        "condition", "artist", "holo_type", "stamp", "color", "body_text",
+        "extra_name_text", "flavor_text", "rarity", "quantity", "value", "owner",
+    ]
+    readonly_fields = ["id", "created_at", "updated_at"]
 
 
 @register

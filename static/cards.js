@@ -31,6 +31,38 @@ let gridDownloadRunning = false;
 let gridDownloadDots = 0;
 let gridDownloadTimer = null;
 let cardEditorRequestId = 0;
+const cardLanguageFlagPaths = {
+    "pt-br": "/static/flags/pt-br.png",
+    portuguese: "/static/flags/pt-br.png",
+    "português (brasil)": "/static/flags/pt-br.png",
+    en: "/static/flags/en-us.png",
+    "en-us": "/static/flags/en-us.png",
+    english: "/static/flags/en-us.png",
+    ja: "/static/flags/jp.png",
+    jp: "/static/flags/jp.png",
+    japanese: "/static/flags/jp.png",
+    "日本語": "/static/flags/jp.png",
+    fr: "/static/flags/fr.png",
+    french: "/static/flags/fr.png",
+    "français": "/static/flags/fr.png",
+    de: "/static/flags/de.png",
+    german: "/static/flags/de.png",
+    deutsch: "/static/flags/de.png",
+    it: "/static/flags/it.png",
+    italian: "/static/flags/it.png",
+    italiano: "/static/flags/it.png"
+};
+const cardLanguageFlagEmojis = {
+    es: "🇪🇸",
+    spanish: "🇪🇸",
+    "español": "🇪🇸",
+    ko: "🇰🇷",
+    korean: "🇰🇷",
+    "한국어": "🇰🇷",
+    zh: "🇨🇳",
+    chinese: "🇨🇳",
+    "中文": "🇨🇳"
+};
 
 const feedbackParams = [
     "group_created",
@@ -1188,11 +1220,34 @@ function updateCardListItem(cardElement, updatedCard) {
     for (const [field, value] of Object.entries({
         variant: updatedCard.variant,
         collection: updatedCard.collection_name,
-        number: updatedCard.number,
-        language: updatedCard.language,
+        number: updatedCard.number
     })) {
         const element = cardElement.querySelector(`[data-card-field="${field}"]`);
         element.textContent = value || "N/A";
+    }
+
+    const languageTag = cardElement.querySelector("[data-card-language-tag]");
+    if (languageTag) {
+        const language = updatedCard.language || "";
+        languageTag.hidden = !language;
+        languageTag.title = language;
+        const label = languageTag.querySelector("[data-language-label]");
+        if (label) label.textContent = language;
+        const flag = cardLanguageFlagPaths[language.trim().toLowerCase()];
+        const emoji = cardLanguageFlagEmojis[language.trim().toLowerCase()];
+        const image = languageTag.querySelector("[data-language-flag]");
+        const emojiElement = languageTag.querySelector("[data-language-emoji]");
+        if (flag && image) {
+            image.src = flag;
+            image.hidden = false;
+        } else if (image) {
+            image.removeAttribute("src");
+            image.hidden = true;
+        }
+        if (emojiElement) {
+            emojiElement.textContent = emoji || "";
+            emojiElement.hidden = Boolean(flag) || !emoji;
+        }
     }
 
     cardElement.querySelector("[data-card-quantity]").textContent =
@@ -1205,7 +1260,7 @@ function updateCardListItem(cardElement, updatedCard) {
             image.dataset.cardImage = "";
             image.alt = displayName;
             cardElement.querySelector("[data-card-placeholder]")?.remove();
-            cardElement.querySelector("h3").before(image);
+            cardElement.querySelector(".card-heading-row")?.before(image);
         }
         image.src = `/static/${updatedCard.picture_path}?v=${Date.now()}`;
         image.alt = displayName;

@@ -149,7 +149,67 @@
     }
 
     .card-item h3 {
-        margin: 0.6rem 0 0.35rem;
+        flex: 1 1 7rem;
+        min-width: 0;
+        margin: 0;
+        font-size: 1.05rem;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
+    }
+
+    .card-heading-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.45rem;
+        margin: 0.65rem 0 0.45rem;
+    }
+
+    .card-heading-badges {
+        display: flex;
+        flex: 0 0 auto;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.3rem;
+    }
+
+    .card-language-tag {
+        display: inline-flex;
+        max-width: 7rem;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.18rem 0.42rem;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: #f7f8fb;
+        color: var(--ink);
+        font-size: 0.68rem;
+        line-height: 1;
+    }
+
+    .card-language-tag[hidden] {
+        display: none !important;
+    }
+
+    .card-language-tag img {
+        width: 1rem;
+        height: 1rem;
+        flex: 0 0 1rem;
+        border-radius: 50%;
+        background: #eef1f6;
+        object-fit: contain;
+    }
+
+    .card-language-emoji {
+        flex: 0 0 1rem;
+        font-size: 0.9rem;
+        line-height: 1;
+    }
+
+    .card-language-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .card-item p {
@@ -741,6 +801,7 @@
         <div
             class="card-item"
             data-id="{{ card.id }}"
+            data-card-type="{{ card.card_type }}"
             data-card-name="{{ card.display_name or card.name }}"
             data-card-original-name="{{ card.name }}"
             data-card-language="{{ card.language or '' }}"
@@ -799,11 +860,39 @@
                 <div class="placeholder" data-card-placeholder>No Image</div>
             {% endif %}
             
-            <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none" data-card-title>{{ card.display_name or card.name }}</a></h3>
+            <div class="card-heading-row">
+                <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none" data-card-title>{{ card.display_name or card.name }}</a></h3>
+                <div class="card-heading-badges">
+                    <span class="badge text-bg-secondary">
+                        {{ 'Pokémon' if card.card_type == 'pokemon' else card.card_type|title }}
+                    </span>
+                    <span
+                        class="card-language-tag"
+                        data-card-language-tag
+                        title="{{ card.language or '' }}"
+                        {% if not card.language %}hidden{% endif %}
+                    >
+                        {% set language_flag = card_language_flags.get((card.language or '')|lower) %}
+                        {% set language_emoji = card_language_flag_emojis.get((card.language or '')|lower) %}
+                        <img
+                            data-language-flag
+                            {% if language_flag %}src="{{ language_flag }}"{% else %}hidden{% endif %}
+                            alt=""
+                            aria-hidden="true"
+                        >
+                        <span
+                            class="card-language-emoji"
+                            data-language-emoji
+                            aria-hidden="true"
+                            {% if language_flag or not language_emoji %}hidden{% endif %}
+                        >{{ language_emoji or '' }}</span>
+                        <span class="card-language-label" data-language-label>{{ card.language or '' }}</span>
+                    </span>
+                </div>
+            </div>
             <p><strong>Variant:</strong> <span data-card-field="variant">{{ card.variant or 'N/A' }}</span></p>
             <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
             <p><strong>Number:</strong> <span data-card-field="number">{{ card.number or 'N/A' }}</span></p>
-            <p><strong>Language:</strong> <span data-card-field="language">{{ card.language or 'N/A' }}</span></p>
             <div class="mb-2">
                 <strong>Quantity:</strong>
                 <div class="card-quantity-controls mt-1">
