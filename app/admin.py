@@ -211,20 +211,28 @@ class CardSetAdmin(ModelAdmin):
         "name",
         "code",
         "language",
+        "series",
+        "ptcgo_code",
         "display_card_total",
         "real_card_total",
         "release_year",
     ]
     list_display_links = ["id", "name"]
-    search_fields = ["name", "code", "language"]
-    list_filter = ["language", "release_year"]
+    search_fields = ["name", "code", "ptcgo_code", "series", "language"]
+    list_filter = ["language", "series", "release_year"]
     fields = [
         "name",
         "code",
         "language",
+        "series",
         "display_card_total",
         "real_card_total",
         "release_year",
+        "legalities",
+        "ptcgo_code",
+        "release_date",
+        "source_updated_at",
+        "images",
         "list_of_images",
     ]
     readonly_fields = ["id"]

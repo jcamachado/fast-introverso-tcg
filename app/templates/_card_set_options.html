@@ -1,0 +1,20 @@
+<datalist id="card-set-name-options">
+    {% for card_set in card_sets %}
+    <option
+        value="{{ card_set.name }}"
+        data-set-code="{{ card_set.ptcgo_code or card_set.code or '' }}"
+    ></option>
+    {% endfor %}
+</datalist>
+<datalist id="card-set-code-options">
+    {% for card_set in card_sets %}
+    {% set display_set_code = card_set.ptcgo_code or card_set.code %}
+    {% if display_set_code %}
+    <option
+        value="{{ display_set_code }}"
+        label="{{ card_set.name }}"
+        data-set-name="{{ card_set.name }}"
+    ></option>
+    {% endif %}
+    {% endfor %}
+</datalist>

@@ -658,6 +658,27 @@
                 </div>
             </form>
 
+            <fieldset class="mt-3 mb-0">
+                <legend class="form-label mb-1 fs-6">Filter by card type</legend>
+                <div class="d-flex flex-wrap gap-3">
+                    {% for card_type in card_types %}
+                    <div class="form-check">
+                        <input
+                            class="form-check-input"
+                            type="checkbox"
+                            id="filter-card-type-{{ card_type.code }}"
+                            value="{{ card_type.code }}"
+                            data-card-type-filter
+                            checked
+                        >
+                        <label class="form-check-label" for="filter-card-type-{{ card_type.code }}">
+                            {{ card_type.name }}
+                        </label>
+                    </div>
+                    {% endfor %}
+                </div>
+            </fieldset>
+
         </div>
     </div>
 
@@ -805,10 +826,9 @@
             data-card-name="{{ card.display_name or card.name }}"
             data-card-original-name="{{ card.name }}"
             data-card-language="{{ card.language or '' }}"
-            data-card-variant="{{ card.variant or '' }}"
             data-card-collection="{{ card.card_set.name if card.card_set else '' }}"
             data-card-number="{{ card.number or '' }}"
-            data-card-collection-number="{{ card.collection_number or '' }}"
+            data-card-set-total="{{ card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' }}"
             data-card-quantity="{{ card.quantity }}"
             data-card-value="{{ card.value }}"
             data-card-condition="{{ card.condition or '' }}"
@@ -863,7 +883,7 @@
             <div class="card-heading-row">
                 <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none" data-card-title>{{ card.display_name or card.name }}</a></h3>
                 <div class="card-heading-badges">
-                    <span class="badge text-bg-secondary">
+                    <span class="badge text-bg-secondary" data-card-type-badge>
                         {{ 'Pokémon' if card.card_type == 'pokemon' else card.card_type|title }}
                     </span>
                     <span
@@ -890,9 +910,8 @@
                     </span>
                 </div>
             </div>
-            <p><strong>Variant:</strong> <span data-card-field="variant">{{ card.variant or 'N/A' }}</span></p>
             <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
-            <p><strong>Number:</strong> <span data-card-field="number">{{ card.number or 'N/A' }}</span></p>
+            <p><strong>Number:</strong> <span data-card-field="number">{% if card.number and card.card_set and card.card_set.display_card_total is not none %}{{ card.number }}/{{ card.card_set.display_card_total }}{% else %}{{ card.number or 'N/A' }}{% endif %}</span></p>
             <div class="mb-2">
                 <strong>Quantity:</strong>
                 <div class="card-quantity-controls mt-1">
@@ -960,10 +979,12 @@
         No cards yet. <a href="/cards/create">Add your first card!</a>
         {% endif %}
     </p>
+    <p id="cardTypeFilterEmpty" hidden>No cards match the selected card types.</p>
     
 {% endblock %}
 
 {% block extra_js %}
+<script src="/static/card_editor.js"></script>
 <script src="/static/cards.js"></script>
 <script src="/static/card-inline-edit.js"></script>
 {% endblock %}

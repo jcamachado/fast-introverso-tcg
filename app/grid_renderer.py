@@ -1,4 +1,5 @@
 import math
+import unicodedata
 import warnings
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,6 +16,8 @@ MAX_CELL_WIDTH = 4_096
 MIN_CELL_WIDTH = 48
 BASE_CELL_WIDTH = 320
 CARD_HEIGHT_RATIO = 1.4
+DETAILS_HEIGHT_RATIO = 112 / BASE_CELL_WIDTH
+MAX_CARDS_WITH_DETAILS = 25
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,9 @@ class GridCard:
     image_path: Optional[Path]
     has_image: bool
     condition: Optional[str] = None
+    price: Optional[float] = None
+    number: Optional[str] = None
+    language: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -70,6 +76,8 @@ class _GridLayout:
     rows: int
     cell_width: int
     cell_height: int
+    card_image_height: int
+    show_card_details: bool
     gap: int
     side_border: int
     card_border: int
@@ -209,6 +217,7 @@ def _layout_for(
     instagram_handle: str,
     x_handle: str,
     grid_language: str,
+    show_card_details: bool,
 ) -> _GridLayout:
     scale = cell_width / BASE_CELL_WIDTH
     columns = math.ceil(math.sqrt(card_count))
@@ -216,7 +225,13 @@ def _layout_for(
     gap = max(1, round(16 * scale))
     side_border = max(1, round(9 * scale))
     card_border = max(1, round(6 * scale))
-    cell_height = round(cell_width * CARD_HEIGHT_RATIO)
+    card_image_height = round(cell_width * CARD_HEIGHT_RATIO)
+    details_height = (
+        round(cell_width * DETAILS_HEIGHT_RATIO)
+        if show_card_details
+        else 0
+    )
+    cell_height = card_image_height + details_height
     grid_width = columns * cell_width + (columns + 1) * gap
     width = grid_width + 2 * side_border
     measure_image = Image.new("RGB", (1, 1))
@@ -240,6 +255,8 @@ def _layout_for(
         rows=rows,
         cell_width=cell_width,
         cell_height=cell_height,
+        card_image_height=card_image_height,
+        show_card_details=show_card_details,
         gap=gap,
         side_border=side_border,
         card_border=card_border,
@@ -258,6 +275,7 @@ def _fit_layout(
     instagram_handle: str,
     x_handle: str,
     grid_language: str,
+    show_card_details: bool,
 ) -> _GridLayout:
     low = MIN_CELL_WIDTH
     high = target_cell_width
@@ -272,6 +290,7 @@ def _fit_layout(
             instagram_handle,
             x_handle,
             grid_language,
+            show_card_details,
         )
         if (
             layout.width <= MAX_GRID_DIMENSION
@@ -628,7 +647,7 @@ def _draw_condition_mark(
     draw.text(
         (
             x + layout.cell_width // 2 + max(1, round(2 * layout.scale)),
-            y + round(layout.cell_height * 0.8) + max(1, round(2 * layout.scale)),
+            y + round(layout.card_image_height * 0.8) + max(1, round(2 * layout.scale)),
         ),
         text,
         font=_font(max(1, round(34 * layout.scale)), bold=True),
@@ -638,7 +657,7 @@ def _draw_condition_mark(
         anchor="mm",
     )
     draw.text(
-        (x + layout.cell_width // 2, y + round(layout.cell_height * 0.8)),
+        (x + layout.cell_width // 2, y + round(layout.card_image_height * 0.8)),
         text,
         font=_font(max(1, round(34 * layout.scale)), bold=True),
         fill=fill,
@@ -646,6 +665,110 @@ def _draw_condition_mark(
         stroke_fill=border,
         anchor="mm",
     )
+
+
+def is_portuguese_card_language(language: Optional[str]) -> bool:
+    normalized = unicodedata.normalize("NFD", language or "")
+    normalized = "".join(
+        character
+        for character in normalized
+        if unicodedata.category(character) != "Mn"
+    )
+    normalized = " ".join(
+        normalized.casefold().replace("_", "-").split()
+    )
+    return normalized in {
+        "pt",
+        "pt-br",
+        "portuguese",
+        "portugues",
+        "portuguese (brazil)",
+        "portugues (brasil)",
+        "brazilian portuguese",
+    }
+
+
+def _fit_grid_detail_text(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> str:
+    fitted = text
+    while fitted and _text_width(draw, f"{fitted}…", font) > max_width:
+        fitted = fitted[:-1]
+    return f"{fitted}…" if fitted != text else text
+
+
+def _draw_grid_card_details(
+    canvas: Image.Image,
+    card: GridCard,
+    x: int,
+    y: int,
+    layout: _GridLayout,
+    card_text_color: Tuple[int, int, int],
+    grid_language: str,
+) -> None:
+    if not layout.show_card_details:
+        return
+
+    scale = layout.scale
+    language = "en" if grid_language == "en" else "pt-BR"
+    details = []
+    if card.name and not is_portuguese_card_language(card.language):
+        name_label = "Card" if language == "en" else "Carta"
+        details.append(
+            (f"{name_label}: {card.name}", max(11, round(16 * scale)), True, False)
+        )
+
+    try:
+        price = float(card.price) if card.price is not None else None
+    except (TypeError, ValueError):
+        price = None
+    if price is None or not math.isfinite(price):
+        price_text = "N/A"
+    else:
+        price_text = f"{price:,.2f}"
+        if language != "en":
+            price_text = price_text.replace(",", "\0").replace(".", ",").replace("\0", ".")
+    price_label = "Price" if language == "en" else "Preço"
+    details.append(
+        (
+            f"{price_label}: R$ {price_text}",
+            max(15, round(34 * scale)),
+            True,
+            True,
+        )
+    )
+    number_label = "Number" if language == "en" else "Número"
+    details.append(
+        (
+            f"{number_label}: {card.number or 'N/A'}",
+            max(11, round(16 * scale)),
+            False,
+            False,
+        )
+    )
+
+    draw = ImageDraw.Draw(canvas)
+    text_x = x + max(4, round(8 * scale))
+    max_width = layout.cell_width - 2 * max(4, round(8 * scale))
+    text_y = y + layout.card_image_height + max(3, round(6 * scale))
+    for text, font_size, bold, outlined in details:
+        font = _font(font_size, bold=bold)
+        fitted = _fit_grid_detail_text(draw, text, font, max_width)
+        text_options = {
+            "font": font,
+            "anchor": "lt",
+            "fill": "#111827" if outlined else card_text_color,
+        }
+        if outlined:
+            text_options.update({
+                "stroke_width": max(2, round(3 * scale)),
+                "stroke_fill": "#ffffff",
+            })
+        draw.text((text_x, text_y), fitted, **text_options)
+        text_y += max(14, round(font_size * 1.18))
 
 
 def _draw_grid_card(
@@ -688,7 +811,7 @@ def _draw_grid_card(
     )
     source = _load_image(
         card.image_path,
-        (layout.cell_width, layout.cell_height),
+        (layout.cell_width, layout.card_image_height),
     )
     failed_image = card.has_image and source is None
     if source is not None:
@@ -713,9 +836,9 @@ def _draw_grid_card(
     else:
         _draw_placeholder(
             tile,
-            card.name,
+            "" if is_portuguese_card_language(card.language) else card.name,
             layout.cell_width,
-            layout.cell_height,
+            layout.card_image_height,
             card_background,
             card_text_color,
             layout.scale,
@@ -727,7 +850,7 @@ def _draw_grid_card(
         0,
         0,
         layout.cell_width,
-        layout.cell_height,
+        layout.card_image_height,
         layout.card_border,
     )
     if card.quantity == 0:
@@ -735,13 +858,13 @@ def _draw_grid_card(
             tile.getchannel("A").point(lambda alpha: round(alpha * 0.3))
         )
         canvas.paste(tile, (x, y), tile)
-        watermark_size = round(layout.cell_height * 0.4)
+        watermark_size = round(layout.card_image_height * 0.4)
         _draw_avatar(
             canvas,
             avatar_image,
             profile_name.strip()[:1].upper() or "?",
             x + (layout.cell_width - watermark_size) // 2,
-            y + (layout.cell_height - watermark_size) // 2,
+            y + (layout.card_image_height - watermark_size) // 2,
             watermark_size,
             layout.scale,
             opacity=0.5,
@@ -751,7 +874,7 @@ def _draw_grid_card(
         portrait_size = min(
             round(52 * layout.scale),
             layout.cell_width - 2 * layout.card_border - round(8 * layout.scale),
-            layout.cell_height - 2 * layout.card_border - round(8 * layout.scale),
+            layout.card_image_height - 2 * layout.card_border - round(8 * layout.scale),
         )
         inset = min(
             round(8 * layout.scale),
@@ -801,6 +924,15 @@ def _draw_grid_card(
                 anchor="mt",
             )
     _draw_condition_mark(canvas, card.condition, x, y, layout)
+    _draw_grid_card_details(
+        canvas,
+        card,
+        x,
+        y,
+        layout,
+        card_text_color,
+        grid_language,
+    )
     tile.close()
     return failed_image
 
@@ -841,6 +973,7 @@ def create_card_grid(
         instagram_handle,
         x_handle,
         grid_language,
+        len(cards) <= MAX_CARDS_WITH_DETAILS,
     )
     page_background = _safe_rgb("#e9edf4", "#e9edf4")
     card_background = _safe_rgb(background_color, "#f4f6fb")

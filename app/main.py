@@ -44,7 +44,11 @@ from app.models import (
     TrainerCard,
     User,
 )
-from app.pokedex import POKEDEX_BY_ID, POKEMON_NAME_OPTIONS
+from app.pokedex import (
+    POKEDEX_BY_ID,
+    POKEMON_NAME_OPTIONS,
+    pokemon_ids_in_name,
+)
 from app.card_updates import (
     CardQuantityUpdate,
     CardValueUpdate,
@@ -159,12 +163,23 @@ CARD_TYPES = (
     {"code": "trainer", "name": "Trainer"},
     {"code": "energy", "name": "Energy"},
 )
+CARD_RARITIES = (
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Ultra rare",
+    "3 stars",
+    "2 stars",
+)
 # Static files
 os.makedirs("static/uploads", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Templates
 templates = Jinja2Templates(directory="app/templates")
+CARD_SET_CATALOG_PATH = (
+    Path(__file__).resolve().parent / "data" / "sets" / "en.json"
+)
 
 
 class CardGridRequest(BaseModel):
@@ -180,10 +195,64 @@ except Exception as e:
     print(f"⚠️ Admin setup failed: {e}")
     print("Continuing without admin panel...")
 
+
+def migrate_card_rarity_to_text(sync_conn):
+    columns = {
+        column["name"]: column
+        for column in inspect(sync_conn).get_columns("cards")
+    }
+    rarity_column = columns.get("rarity")
+    if rarity_column is None:
+        return
+
+    column_type = str(rarity_column["type"]).upper()
+    if column_type.startswith(("VARCHAR", "CHAR", "TEXT")):
+        return
+
+    dialect = sync_conn.dialect.name
+    if dialect == "sqlite":
+        # SQLite's INTEGER affinity still stores non-numeric rarity labels as text.
+        return
+    elif dialect == "postgresql":
+        sync_conn.exec_driver_sql(
+            "ALTER TABLE cards ALTER COLUMN rarity TYPE VARCHAR(50) "
+            "USING rarity::text"
+        )
+    elif dialect == "mysql":
+        sync_conn.exec_driver_sql(
+            "ALTER TABLE cards MODIFY COLUMN rarity VARCHAR(50) NULL"
+        )
+    else:
+        raise RuntimeError(
+            f"Cannot migrate the card rarity column for database dialect {dialect}."
+        )
+
+
 @app.on_event("startup")
 async def startup():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+        def add_missing_card_set_catalog_columns(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("card_sets")
+            }
+            card_set_columns = {
+                "series": "VARCHAR(100)",
+                "legalities": "JSON",
+                "ptcgo_code": "VARCHAR(30)",
+                "release_date": "VARCHAR(20)",
+                "source_updated_at": "VARCHAR(30)",
+                "images": "JSON",
+            }
+            for name, column_type in card_set_columns.items():
+                if name not in columns:
+                    sync_conn.exec_driver_sql(
+                        f"ALTER TABLE card_sets ADD COLUMN {name} {column_type}"
+                    )
+
+        await conn.run_sync(add_missing_card_set_catalog_columns)
         await conn.run_sync(seed_pokemon_catalog)
 
         def add_missing_profile_columns(sync_conn):
@@ -256,7 +325,7 @@ async def startup():
                 "card_owner_id": "INTEGER",
                 "energy_types": "JSON",
                 "color_value": "JSON",
-                "rarity": "INTEGER",
+                "rarity": "VARCHAR(50)",
                 "hp": "INTEGER",
                 "level": "INTEGER",
             }
@@ -267,6 +336,7 @@ async def startup():
                     )
 
         await conn.run_sync(add_missing_card_metadata_columns)
+        await conn.run_sync(migrate_card_rarity_to_text)
 
         def add_card_type_and_shared_metadata(sync_conn):
             columns = {
@@ -453,6 +523,7 @@ async def startup():
                 )
 
         await conn.run_sync(add_missing_card_group_description)
+        await conn.run_sync(seed_card_set_catalog)
 
 # ====== AUTH ROUTES ======
 
@@ -644,6 +715,13 @@ async def list_user_card_groups(db: AsyncSession, user_id: int):
     return result.scalars().all()
 
 
+async def list_card_sets(db: AsyncSession) -> list[CardSet]:
+    result = await db.execute(
+        select(CardSet).order_by(CardSet.name, CardSet.code, CardSet.language)
+    )
+    return result.scalars().all()
+
+
 async def get_owned_card_group(
     db: AsyncSession,
     user_id: int,
@@ -744,6 +822,69 @@ def seed_pokemon_catalog(sync_conn) -> None:
         sync_conn.execute(Pokemon.__table__.insert(), new_pokemon)
 
 
+def seed_card_set_catalog(sync_conn) -> None:
+    if not CARD_SET_CATALOG_PATH.is_file():
+        return
+
+    catalog = json.loads(CARD_SET_CATALOG_PATH.read_text(encoding="utf-8"))
+    if not isinstance(catalog, list):
+        raise ValueError("The English Pokémon TCG set catalog must be a JSON list.")
+
+    card_sets = CardSet.__table__
+    existing_ids = {
+        row.code: row.id
+        for row in sync_conn.execute(
+            select(card_sets.c.id, card_sets.c.code).where(
+                card_sets.c.language == "en"
+            )
+        )
+        if row.code
+    }
+
+    for entry in catalog:
+        if not isinstance(entry, dict):
+            continue
+        code = entry.get("id")
+        name = entry.get("name")
+        if not isinstance(code, str) or not code.strip():
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+
+        release_date = entry.get("releaseDate")
+        release_year = None
+        if isinstance(release_date, str) and len(release_date) >= 4:
+            try:
+                release_year = int(release_date[:4])
+            except ValueError:
+                release_year = None
+
+        values = {
+            "name": name.strip(),
+            "code": code.strip(),
+            "language": "en",
+            "display_card_total": entry.get("printedTotal"),
+            "real_card_total": entry.get("total"),
+            "release_year": release_year,
+            "series": entry.get("series"),
+            "legalities": entry.get("legalities"),
+            "ptcgo_code": entry.get("ptcgoCode"),
+            "release_date": release_date,
+            "source_updated_at": entry.get("updatedAt"),
+            "images": entry.get("images"),
+        }
+        existing_id = existing_ids.get(values["code"])
+        if existing_id is None:
+            values["list_of_images"] = []
+            sync_conn.execute(card_sets.insert().values(**values))
+        else:
+            sync_conn.execute(
+                card_sets.update()
+                .where(card_sets.c.id == existing_id)
+                .values(**values)
+            )
+
+
 def clean_optional_form_text(value: object) -> Optional[str]:
     if not isinstance(value, str):
         return None
@@ -789,18 +930,56 @@ async def get_or_create_card_set(
         return None
     set_name = provided_name or set_code or ""
 
-    filters = [
-        CardSet.language.is_(None)
-        if set_language is None
-        else CardSet.language == set_language
-    ]
-    if set_code is None:
-        filters.extend([CardSet.code.is_(None), CardSet.name == set_name])
-    else:
-        filters.append(CardSet.code == set_code)
+    card_set = None
+    if set_code:
+        if provided_name:
+            result = await db.execute(
+                select(CardSet)
+                .where(
+                    CardSet.ptcgo_code == set_code,
+                    CardSet.name == provided_name,
+                )
+                .limit(1)
+            )
+            card_set = result.scalar_one_or_none()
+            if card_set is None:
+                result = await db.execute(
+                    select(CardSet)
+                    .where(
+                        CardSet.code == set_code,
+                        CardSet.name == provided_name,
+                    )
+                    .limit(1)
+                )
+                card_set = result.scalar_one_or_none()
 
-    result = await db.execute(select(CardSet).where(*filters).limit(1))
-    card_set = result.scalar_one_or_none()
+        if card_set is None:
+            result = await db.execute(
+                select(CardSet).where(CardSet.ptcgo_code == set_code).limit(1)
+            )
+            card_set = result.scalar_one_or_none()
+        if card_set is None:
+            result = await db.execute(
+                select(CardSet).where(CardSet.code == set_code).limit(1)
+            )
+            card_set = result.scalar_one_or_none()
+
+    if card_set is None and provided_name and set_language:
+        result = await db.execute(
+            select(CardSet)
+            .where(
+                CardSet.name == provided_name,
+                CardSet.language == set_language,
+            )
+            .limit(1)
+        )
+        card_set = result.scalar_one_or_none()
+
+    if card_set is None and provided_name:
+        result = await db.execute(
+            select(CardSet).where(CardSet.name == provided_name).limit(1)
+        )
+        card_set = result.scalar_one_or_none()
     if card_set is None:
         card_set = CardSet(
             name=set_name,
@@ -825,6 +1004,27 @@ async def get_or_create_card_set(
         if card_set.list_of_images is None:
             card_set.list_of_images = []
     return card_set
+
+
+async def pokemon_for_card_name(
+    db: AsyncSession,
+    card_name: str,
+) -> list[Pokemon]:
+    pokedex_ids = pokemon_ids_in_name(card_name)
+    if not pokedex_ids:
+        return []
+
+    result = await db.execute(
+        select(Pokemon).where(Pokemon.pokedex_id.in_(pokedex_ids))
+    )
+    pokemons_by_id = {
+        pokemon.pokedex_id: pokemon for pokemon in result.scalars()
+    }
+    return [
+        pokemons_by_id[pokedex_id]
+        for pokedex_id in pokedex_ids
+        if pokedex_id in pokemons_by_id
+    ]
 
 
 @app.get("/cards", response_class=HTMLResponse)
@@ -932,6 +1132,7 @@ async def list_cards(
             "bulk_ignored": bulk_ignored,
             "bulk_error": bulk_error,
             "user": current_user,
+            "card_types": CARD_TYPES,
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
         }
@@ -1164,7 +1365,9 @@ async def create_server_card_grid(
     for batch_start in range(0, len(payload.card_ids), 500):
         batch_ids = payload.card_ids[batch_start:batch_start + 500]
         result = await db.execute(
-            select(Card).where(
+            select(Card)
+            .options(selectinload(Card.card_set))
+            .where(
                 Card.owner_id == current_user.id,
                 Card.id.in_(batch_ids),
             )
@@ -1178,13 +1381,26 @@ async def create_server_card_grid(
     if selected_group and any(card.group_id != selected_group.id for card in cards):
         raise HTTPException(status_code=404, detail="One or more selected cards were not found.")
 
+    def card_number_for_grid(card: Card) -> Optional[str]:
+        number_in_set = getattr(card, "number", None)
+        if number_in_set is None:
+            return None
+        card_set = getattr(card, "card_set", None)
+        display_total = getattr(card_set, "display_card_total", None)
+        if display_total is not None:
+            return f"{number_in_set}/{display_total}"
+        return str(number_in_set)
+
     grid_cards = [
         GridCard(
-            name=card.display_name or card.name,
+            name=getattr(card, "display_name", None) or card.name,
             quantity=card.quantity if card.quantity is not None else 0,
             image_path=_resolve_grid_asset_path(card.picture_path),
             has_image=bool(card.picture_path),
             condition=card.condition,
+            price=getattr(card, "value", None),
+            number=card_number_for_grid(card),
+            language=getattr(card, "language", None),
         )
         for card in cards
     ]
@@ -1249,6 +1465,7 @@ async def create_card_page(
     current_user: User = Depends(get_current_user)
 ):
     groups = await list_user_card_groups(db, current_user.id)
+    card_sets = await list_card_sets(db)
     selected_group = await get_owned_card_group(
         db,
         current_user.id,
@@ -1260,11 +1477,14 @@ async def create_card_page(
             "request": request,
             "user": current_user,
             "groups": groups,
+            "card_sets": card_sets,
             "selected_group": selected_group,
             "card_conditions": CARD_CONDITIONS,
             "card_languages": CARD_LANGUAGES,
+            "card_language_codes": CARD_LANGUAGE_CODES,
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
+            "card_rarities": CARD_RARITIES,
             "card_types": CARD_TYPES,
             "pokemon_names": POKEMON_NAME_OPTIONS,
         }
@@ -1330,6 +1550,7 @@ async def add_cards_from_images(
                 color_value=color_value,
                 owner_id=current_user.id,
                 group_id=group.id if group else None,
+                pokemons_in_art=await pokemon_for_card_name(db, name),
             ))
             added_count += 1
 
@@ -1497,7 +1718,8 @@ async def save_cropped_cards(
                 name=name,
                 picture_path=f"uploads/{filename}",
                 color_value=color_value,
-                owner_id=current_user.id
+                owner_id=current_user.id,
+                pokemons_in_art=await pokemon_for_card_name(db, name),
             ))
 
         db.add_all(cards)
@@ -1656,7 +1878,7 @@ async def create_card(
     card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
     extra_text_name: Optional[str] = Form(None, max_length=100),
-    rarity: Optional[str] = Form(None),
+    rarity: Optional[str] = Form(None, max_length=50),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
@@ -1688,7 +1910,7 @@ async def create_card(
         "Card owner ID",
         minimum=1,
     )
-    rarity = parse_optional_form_int(rarity, "Rarity")
+    rarity = clean_optional_form_text(rarity)
     hp = parse_optional_form_int(hp, "HP")
     level = parse_optional_form_int(level, "Level")
     energies_provided_value = parse_energies_provided(energies_provided)
@@ -1806,6 +2028,8 @@ async def create_card(
             "energies_provided": energies_provided_value,
         })
     new_card = CARD_TYPE_CLASSES[selected_card_type](name=name, **card_values)
+    if selected_card_type == "pokemon":
+        new_card.pokemons_in_art = await pokemon_for_card_name(db, name)
     
     db.add(new_card)
     await db.commit()
@@ -1831,12 +2055,14 @@ async def edit_card_page(
         raise HTTPException(status_code=404, detail="Card not found")
     
     groups = await list_user_card_groups(db, current_user.id)
+    card_sets = await list_card_sets(db)
     return templates.TemplateResponse(
         "edit.html", 
         {
             "request": request,
             "card": card,
             "groups": groups,
+            "card_sets": card_sets,
             "user": current_user,
             "card_conditions": CARD_CONDITIONS,
             "card_languages": CARD_LANGUAGES,
@@ -1844,6 +2070,7 @@ async def edit_card_page(
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
             "card_types": CARD_TYPES,
+            "card_rarities": CARD_RARITIES,
             "pokemon_names": POKEMON_NAME_OPTIONS,
         }
     )
@@ -1894,7 +2121,7 @@ async def edit_card(
     card_owner_id: Optional[str] = Form(None),
     energy_types: Optional[str] = Form(None),
     extra_text_name: Optional[str] = Form(None, max_length=100),
-    rarity: Optional[str] = Form(None),
+    rarity: Optional[str] = Form(None, max_length=50),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
@@ -1912,7 +2139,10 @@ async def edit_card(
 ):
     result = await db.execute(
         select(Card)
-        .options(selectinload(Card.card_set))
+        .options(
+            selectinload(Card.card_set),
+            selectinload(Card.pokemons_in_art),
+        )
         .where(Card.id == card_id, Card.owner_id == current_user.id)
     )
     card = result.scalar_one_or_none()
@@ -1940,7 +2170,7 @@ async def edit_card(
         "Card owner ID",
         minimum=1,
     )
-    rarity = parse_optional_form_int(rarity, "Rarity")
+    rarity = clean_optional_form_text(rarity)
     hp = parse_optional_form_int(hp, "HP")
     level = parse_optional_form_int(level, "Level")
     energies_provided_value = parse_energies_provided(energies_provided)
@@ -1992,6 +2222,7 @@ async def edit_card(
     card.quantity = quantity
     card.value = card_value
 
+    linked_pokemons: list[Pokemon] = []
     if is_pokemon_card:
         for field_name, flag_value in (
             ("is_ex", is_ex),
@@ -2015,6 +2246,9 @@ async def edit_card(
         card.stage = clean_optional_form_text(stage)
         card.evolves_from = clean_optional_form_text(evolves_from)
         card.evolves_to = clean_optional_form_text(evolves_to)
+        linked_pokemons = await pokemon_for_card_name(db, name)
+        if target_card_type == current_card_type:
+            card.pokemons_in_art = linked_pokemons
     elif is_trainer_card:
         for field_name, flag_value in (
             ("is_acespec", is_acespec),
@@ -2129,6 +2363,8 @@ async def edit_card(
             name=card.name,
             **replacement_values,
         )
+        if is_pokemon_card:
+            replacement.pokemons_in_art = linked_pokemons
         db.add(replacement)
         await db.flush()
         await db.delete(card)
@@ -2151,7 +2387,16 @@ async def edit_card(
             "flavor_text": card.flavor_text,
             "variant": card.variant,
             "collection_name": card.card_set.name if card.card_set else None,
-            "set_code": card.card_set.code if card.card_set else None,
+            "set_code": (
+                card.card_set.ptcgo_code or card.card_set.code
+                if card.card_set
+                else None
+            ),
+            "set_display_total": (
+                card.card_set.display_card_total
+                if card.card_set
+                else None
+            ),
             "release_year": card.release_year if card.release_year is not None else (
                 card.card_set.release_year if card.card_set else None
             ),

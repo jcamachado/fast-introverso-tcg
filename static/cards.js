@@ -23,6 +23,10 @@ const confirmAddToGroupButton = document.getElementById("confirmAddToGroupButton
 const addToGroupError = document.getElementById("addToGroupError");
 const cardGrid = document.getElementById("cardGrid");
 const cardsEmptyState = document.getElementById("cardsEmptyState");
+const cardTypeFilterEmpty = document.getElementById("cardTypeFilterEmpty");
+const cardTypeFilters = Array.from(
+    document.querySelectorAll("[data-card-type-filter]")
+);
 const cardEditorModal = document.getElementById("cardEditorModal");
 const cardEditorModalTitle = document.getElementById("cardEditorModalTitle");
 const cardEditorModalStatus = document.getElementById("cardEditorModalStatus");
@@ -113,7 +117,7 @@ function updateSelectionActions() {
     selectAllCardsButton.title = `${selectionAction} all cards currently shown`;
     selectAllCardsButton.setAttribute(
         "aria-label",
-        `${selectionAction} all cards currently shown by the group filter`
+        `${selectionAction} all cards currently shown`
     );
     downloadGridButton.disabled = count === 0 || gridDownloadRunning;
     shareButton.disabled = count === 0;
@@ -124,6 +128,36 @@ function updateSelectionActions() {
         : count
             ? `Download grid (${count})`
             : "Download grid";
+}
+
+function applyCardTypeFilter() {
+    const selectedTypes = new Set(
+        cardTypeFilters
+            .filter((checkbox) => checkbox.checked)
+            .map((checkbox) => checkbox.value)
+    );
+    let visibleCount = 0;
+    for (const card of cardGrid.querySelectorAll(".card-item")) {
+        const hidden = !selectedTypes.has(card.dataset.cardType);
+        card.hidden = hidden;
+        if (hidden) {
+            const checkbox = card.querySelector(".select-checkbox");
+            if (checkbox) checkbox.checked = false;
+        } else {
+            visibleCount += 1;
+        }
+    }
+
+    cardCheckboxes = Array.from(
+        cardGrid.querySelectorAll(".select-checkbox")
+    ).filter((checkbox) => !checkbox.closest(".card-item")?.hidden);
+
+    const hasCards = cardGrid.querySelector(".card-item") !== null;
+    cardsEmptyState.hidden = hasCards || visibleCount > 0;
+    if (cardTypeFilterEmpty) {
+        cardTypeFilterEmpty.hidden = visibleCount > 0 || !hasCards;
+    }
+    updateSelectionActions();
 }
 
 function updateGroupPickerSelection() {
@@ -188,9 +222,7 @@ async function addSelectedCardsToGroup(event) {
                 updateCardGroupBadge(cardElement, result);
             }
         });
-        cardCheckboxes = cardCheckboxes.filter((checkbox) => checkbox.isConnected);
-        cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
-        updateSelectionActions();
+        applyCardTypeFilter();
         setActionStatus("Selected cards added to group.", "success");
         window.bootstrap.Modal.getOrCreateInstance(addSelectedToGroupModal).hide();
     } catch (error) {
@@ -610,16 +642,34 @@ function fitGridText(context, text, maxWidth) {
     return `${fitted}…`;
 }
 
+function isPortugueseCardLanguage(language) {
+    const normalized = String(language || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toLowerCase()
+        .replace(/_/g, "-")
+        .replace(/\s+/g, " ");
+    return new Set([
+        "pt",
+        "pt-br",
+        "portuguese",
+        "portugues",
+        "portuguese (brazil)",
+        "portugues (brasil)",
+        "brazilian portuguese"
+    ]).has(normalized);
+}
+
 function drawGridCardDetails(context, card, x, y, layout) {
     if (!layout.showCardDetails) return;
 
     const scale = layout.cellWidth / 320;
-    const fontSize = Math.max(10, Math.round(14 * scale));
-    const lineHeight = Math.max(12, Math.round(19 * scale));
+    const fontSize = Math.max(11, Math.round(15 * scale));
     const paddingX = Math.max(4, Math.round(8 * scale));
     const textX = x + paddingX;
     const maxWidth = layout.cellWidth - paddingX * 2;
-    const detailsY = y + layout.cardImageHeight + Math.max(3, Math.round(5 * scale));
+    let detailsY = y + layout.cardImageHeight + Math.max(3, Math.round(6 * scale));
     const price = Number(card.price);
     const gridLanguage = layout.gridLanguage === "en" ? "en" : "pt-BR";
     const localizedPrice = Number.isFinite(price)
@@ -628,25 +678,47 @@ function drawGridCardDetails(context, card, x, y, layout) {
             currency: "BRL"
         }).format(price)
         : "N/A";
-    const details = [
-        `${gridLanguage === "en" ? "Card" : "Carta"}: ${card.displayName || card.name || "N/A"}`,
-        `${gridLanguage === "en" ? "Price" : "Preço"}: ${localizedPrice}`,
-        `${gridLanguage === "en" ? "Number" : "Número"}: ${card.number || "N/A"}`
-    ];
+    const details = [];
+    if (card.name) {
+        details.push({
+            text: `${gridLanguage === "en" ? "Card" : "Carta"}: ${card.displayName || card.name}`,
+            fontSize,
+            bold: true
+        });
+    }
+    details.push({
+        text: `${gridLanguage === "en" ? "Price" : "Preço"}: ${localizedPrice}`,
+        fontSize: Math.max(15, Math.round(34 * scale)),
+        bold: true,
+        outlined: true
+    });
+    details.push({
+        text: `${gridLanguage === "en" ? "Number" : "Número"}: ${card.number || "N/A"}`,
+        fontSize,
+        bold: false
+    });
 
     context.save();
     context.fillStyle = layout.groupTextColor || "#1f2937";
     context.textAlign = "left";
     context.textBaseline = "top";
-    details.forEach((detail, index) => {
-        context.font = index === 0
-            ? `bold ${fontSize}px Arial, Helvetica, sans-serif`
-            : `${fontSize}px Arial, Helvetica, sans-serif`;
+    details.forEach((detail) => {
+        context.font = `${detail.bold ? "bold " : ""}${detail.fontSize}px Arial, Helvetica, sans-serif`;
+        if (detail.outlined) {
+            context.lineJoin = "round";
+            context.lineWidth = Math.max(2, Math.round(3 * scale));
+            context.strokeStyle = "#ffffff";
+            context.shadowColor = "rgba(17, 24, 39, 0.7)";
+            context.shadowBlur = Math.max(1, Math.round(2 * scale));
+            context.strokeText(fitGridText(context, detail.text, maxWidth), textX, detailsY);
+            context.shadowBlur = 0;
+        }
         context.fillText(
-            fitGridText(context, detail, maxWidth),
+            fitGridText(context, detail.text, maxWidth),
             textX,
-            detailsY + index * lineHeight
+            detailsY
         );
+        detailsY += Math.max(14, Math.round(detail.fontSize * 1.18));
     });
     context.restore();
 }
@@ -777,19 +849,26 @@ function drawGridCard(context, card, index, layout) {
     drawGridCardDetails(context, card, x, y, layout);
 }
 
-function createGridCanvas(cardCount, header, avatar, showCardDetails = false) {
+function createGridCanvas(
+    cardCount,
+    header,
+    avatar,
+    showCardDetails = false,
+    sourceCellWidths = []
+) {
     const columns = Math.ceil(Math.sqrt(cardCount));
     const rows = Math.ceil(cardCount / columns);
     const gap = 16;
     const sideBorderWidth = 9;
     const cardBorderWidth = 6;
-    const maxDimension = 6000;
-    const maxCanvasPixels = 24_000_000;
+    const maxDimension = 16_000;
+    const maxCanvasPixels = 60_000_000;
     const cardHeightRatio = 1.4;
-    const detailsHeightRatio = showCardDetails ? 72 / 320 : 0;
+    const detailsHeightRatio = showCardDetails ? 112 / 320 : 0;
     const cellHeightRatio = cardHeightRatio + detailsHeightRatio;
+    const targetCellWidth = Math.min(4096, Math.max(320, ...sourceCellWidths));
     let cellWidth = Math.floor(Math.min(
-        320,
+        targetCellWidth,
         (maxDimension - 2 * sideBorderWidth - gap * (columns + 1)) / columns,
         (maxDimension - gap * (rows + 1)) / rows / cellHeightRatio
     ));
@@ -854,6 +933,8 @@ function createGridCanvas(cardCount, header, avatar, showCardDetails = false) {
         (canvas.width - 2 * sideBorderWidth - cardGridWidth) / 2
     );
     canvas.height = headerHeight + rows * cellHeight + (rows + 1) * gap;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
     const backdrop = context.createLinearGradient(0, 0, 0, canvas.height);
     backdrop.addColorStop(0, "#f4f6fa");
     backdrop.addColorStop(1, "#e5eaf3");
@@ -980,18 +1061,25 @@ async function downloadSelectedGrid() {
     startGridDownloadAnimation(selected.length);
 
     let avatar = null;
+    let cardImages = [];
     try {
         const cards = selected.map((element) => ({
-            name: element.dataset.cardName,
-            displayName: element.dataset.cardName,
-            number: element.dataset.cardCollectionNumber
-                || element.dataset.cardNumber
-                || "",
+            name: isPortugueseCardLanguage(element.dataset.cardLanguage)
+                ? ""
+                : element.dataset.cardName,
+            displayName: isPortugueseCardLanguage(element.dataset.cardLanguage)
+                ? ""
+                : element.dataset.cardName,
+            number: formatCardSetNumber(
+                element.dataset.cardNumber,
+                element.dataset.cardSetTotal
+            ),
             price: Number(element.dataset.cardValue),
             quantity: Number(element.dataset.cardQuantity),
             condition: element.dataset.cardCondition,
             imageSource: element.dataset.gridImage,
-            imageElement: element.querySelector("img")
+            imageElement: element.querySelector("img"),
+            language: element.dataset.cardLanguage || ""
         }));
         if (cards.length > 10_000) {
             throw new Error("Grid generation supports at most 10,000 cards.");
@@ -1019,36 +1107,39 @@ async function downloadSelectedGrid() {
             profileName: downloadGridButton.dataset.gridProfileName || ""
         };
         avatar = await loadGridImage(downloadGridButton.dataset.gridAvatar);
+        cardImages = await Promise.all(
+            cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
+        );
+        const sourceCellWidths = cardImages
+            .filter(Boolean)
+            .map((image) => getGridImageDimensions(image).width);
         const { canvas, columns, rows, drawCard } = createGridCanvas(
             cards.length,
             header,
             avatar,
-            cards.length <= 16
+            cards.length <= 25,
+            sourceCellWidths
         );
-        let failedImageCount = 0;
+        let failedImageCount = cardImages.filter(
+            (image, index) => cards[index].imageSource && !image
+        ).length;
         const batchSize = 100;
         for (let batchStart = 0; batchStart < cards.length; batchStart += batchSize) {
             const batchEnd = Math.min(batchStart + batchSize, cards.length);
             for (let index = batchStart; index < batchEnd; index += 1) {
                 const card = cards[index];
-                const image = await loadGridImage(card.imageSource, card.imageElement);
-                if (card.imageSource && !image) failedImageCount += 1;
-                try {
-                    drawCard(
-                        {
-                            name: card.name,
-                            displayName: card.displayName,
-                            number: card.number,
-                            price: card.price,
-                            image,
-                            quantity: card.quantity,
-                            condition: card.condition
-                        },
-                        index
-                    );
-                } finally {
-                    releaseGridImage(image);
-                }
+                drawCard(
+                    {
+                        name: card.name,
+                        displayName: card.displayName,
+                        number: card.number,
+                        price: card.price,
+                        image: cardImages[index],
+                        quantity: card.quantity,
+                        condition: card.condition
+                    },
+                    index
+                );
             }
 
             if (cards.length > 100) {
@@ -1074,6 +1165,7 @@ async function downloadSelectedGrid() {
         setActionStatus(error.message, "danger");
     } finally {
         releaseGridImage(avatar);
+        cardImages.forEach(releaseGridImage);
         stopGridDownloadAnimation();
         gridDownloadRunning = false;
         updateSelectionActions();
@@ -1112,9 +1204,7 @@ async function deleteCardFromList(event) {
         }
 
         cardElement.remove();
-        cardCheckboxes = cardCheckboxes.filter((checkbox) => checkbox.isConnected);
-        cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
-        updateSelectionActions();
+        applyCardTypeFilter();
         setActionStatus("Card deleted.", "success");
     } catch (error) {
         console.error(error);
@@ -1135,6 +1225,15 @@ function findCardItem(cardId) {
     return Array.from(cardGrid.querySelectorAll(".card-item")).find(
         (card) => card.dataset.id === String(cardId)
     );
+}
+
+function formatCardSetNumber(number, displayTotal) {
+    const numberInSet = String(number ?? "").trim();
+    if (!numberInSet) return "";
+    if (displayTotal === null || displayTotal === undefined || displayTotal === "") {
+        return numberInSet;
+    }
+    return `${numberInSet}/${displayTotal}`;
 }
 
 function compareCardText(left, right) {
@@ -1189,28 +1288,42 @@ function reorderCardItems() {
 
 function updateCardListItem(cardElement, updatedCard) {
     const displayName = updatedCard.display_name || updatedCard.name;
+    const updatedId = String(updatedCard.id);
+    cardElement.dataset.id = updatedId;
     cardElement.dataset.cardName = displayName;
     cardElement.dataset.cardOriginalName = updatedCard.name;
     cardElement.dataset.cardLanguage = updatedCard.language || "";
-    cardElement.dataset.cardVariant = updatedCard.variant || "";
     cardElement.dataset.cardCollection = updatedCard.collection_name || "";
     cardElement.dataset.cardNumber = updatedCard.number || "";
+    cardElement.dataset.cardSetTotal = updatedCard.set_display_total ?? "";
     cardElement.dataset.cardCollectionNumber = updatedCard.collection_number || "";
     cardElement.dataset.cardQuantity = String(updatedCard.quantity);
     cardElement.dataset.cardValue = String(updatedCard.value);
     cardElement.dataset.cardCondition = updatedCard.condition || "";
     cardElement.dataset.cardGroupId = updatedCard.group ? String(updatedCard.group.id) : "";
+    cardElement.dataset.cardType = updatedCard.card_type;
+    const typeBadge = cardElement.querySelector("[data-card-type-badge]");
+    if (typeBadge) {
+        typeBadge.textContent = updatedCard.card_type === "pokemon"
+            ? "Pokémon"
+            : updatedCard.card_type.charAt(0).toUpperCase()
+                + updatedCard.card_type.slice(1);
+    }
 
     const title = cardElement.querySelector("[data-card-title]");
     title.textContent = displayName;
-    title.setAttribute("href", `/cards/${updatedCard.id}`);
+    title.href = `/cards/${updatedId}`;
     const checkbox = cardElement.querySelector(".select-checkbox");
+    checkbox.dataset.id = updatedId;
     checkbox.setAttribute("aria-label", `Select ${displayName}`);
     const editLink = cardElement.querySelector(".card-icon-action[href*='/cards/edit/']");
     if (editLink) {
+        editLink.href = `/cards/edit/${updatedId}`;
         editLink.title = `Edit ${displayName}`;
         editLink.setAttribute("aria-label", `Edit ${displayName}`);
     }
+    const deleteForm = cardElement.querySelector('form[action*="/cards/delete/"]');
+    if (deleteForm) deleteForm.action = `/cards/delete/${updatedId}`;
     const deleteButton = cardElement.querySelector('form button[type="submit"]');
     if (deleteButton) {
         deleteButton.title = `Delete ${displayName}`;
@@ -1218,9 +1331,11 @@ function updateCardListItem(cardElement, updatedCard) {
     }
 
     for (const [field, value] of Object.entries({
-        variant: updatedCard.variant,
         collection: updatedCard.collection_name,
-        number: updatedCard.number
+        number: formatCardSetNumber(
+            updatedCard.number,
+            updatedCard.set_display_total
+        )
     })) {
         const element = cardElement.querySelector(`[data-card-field="${field}"]`);
         element.textContent = value || "N/A";
@@ -1266,6 +1381,14 @@ function updateCardListItem(cardElement, updatedCard) {
         image.alt = displayName;
         cardElement.dataset.gridImage = `/static/${updatedCard.picture_path}`;
     }
+    const valueInput = cardElement.querySelector("[data-card-value]");
+    if (valueInput) {
+        const oldValueId = valueInput.id;
+        const newValueId = `card-value-${updatedId}`;
+        valueInput.id = newValueId;
+        const valueLabel = cardElement.querySelector(`label[for="${oldValueId}"]`);
+        if (valueLabel) valueLabel.htmlFor = newValueId;
+    }
 
     const existingGroupBadge = cardElement.querySelector(".card-group-badge");
     if (updatedCard.group) {
@@ -1284,12 +1407,10 @@ function updateCardListItem(cardElement, updatedCard) {
         : Boolean(currentGroupId && String(updatedCard.group?.id) !== currentGroupId);
     if (hasLeftFilter) {
         cardElement.remove();
-        cardCheckboxes = cardCheckboxes.filter((item) => item.isConnected);
     } else {
         reorderCardItems();
     }
-    cardsEmptyState.hidden = cardGrid.querySelector(".card-item") !== null;
-    updateSelectionActions();
+    applyCardTypeFilter();
     window.dispatchEvent(new CustomEvent("card-edit-saved", { detail: updatedCard }));
 }
 
@@ -1317,6 +1438,7 @@ async function loadCardEditor(cardId) {
 
         const form = document.importNode(sourceForm, true);
         form.action = `/cards/edit/${encodeURIComponent(cardId)}`;
+        window.initializeCardEditor?.(form);
         form.addEventListener("submit", (event) => saveCardFromEditor(event, cardId, form));
         form.querySelector('a[href="/cards"]')?.addEventListener("click", (event) => {
             event.preventDefault();
@@ -1369,13 +1491,15 @@ async function saveCardFromEditor(event, cardId, form) {
                 : updatedCard.detail;
             throw new Error(detail || "Could not save this card.");
         }
-        if (String(updatedCard.id) !== String(cardId)) {
-            throw new Error("The save response did not match the selected card.");
+        const updatedId = String(updatedCard.id || "");
+        if (!/^\d+$/.test(updatedId)) {
+            throw new Error("The server returned an invalid card ID.");
         }
 
         const cardElement = findCardItem(cardId);
+        updatedCard.previous_id = String(cardId);
         if (cardElement) updateCardListItem(cardElement, updatedCard);
-        await showUpdatedCardDetails(cardId, updatedCard);
+        await showUpdatedCardDetails(updatedId, updatedCard);
     } catch (error) {
         setCardEditorStatus(error.message, "danger");
     } finally {
@@ -1405,6 +1529,10 @@ cardEditorModalContent.addEventListener("click", (event) => {
 
 cardCheckboxes.forEach((checkbox) => {
     checkbox.addEventListener("change", updateSelectionActions);
+});
+
+cardTypeFilters.forEach((checkbox) => {
+    checkbox.addEventListener("change", applyCardTypeFilter);
 });
 
 cardGrid.addEventListener("submit", deleteCardFromList);
@@ -1452,4 +1580,4 @@ addToGroupName.addEventListener("input", () => {
 });
 addSelectedToGroupForm.addEventListener("submit", addSelectedCardsToGroup);
 
-updateSelectionActions();
+applyCardTypeFilter();

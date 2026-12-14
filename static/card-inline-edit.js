@@ -31,7 +31,7 @@ function setInlineStatus(status, message, saved = false) {
 }
 
 document.querySelectorAll(".card-item").forEach((card) => {
-    const cardId = card.dataset.id;
+    let cardId = card.dataset.id;
     const quantity = card.querySelector("[data-card-quantity]");
     const quantityButtons = Array.from(card.querySelectorAll("[data-quantity-step]"));
     const quantityStatus = card.querySelector("[data-quantity-status]");
@@ -133,8 +133,12 @@ document.querySelectorAll(".card-item").forEach((card) => {
 
     window.addEventListener("card-edit-saved", (event) => {
         const updatedCard = event.detail;
-        if (String(updatedCard.id) !== cardId) return;
+        if (
+            String(updatedCard.id) !== cardId
+            && String(updatedCard.previous_id) !== cardId
+        ) return;
 
+        cardId = String(updatedCard.id);
         quantity.textContent = String(updatedCard.quantity);
         updateQuantityButtons();
         savedValue = Number(updatedCard.value);

@@ -1,7 +1,15 @@
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
+from sqlalchemy import create_engine, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app import main
+from app.database import Base
 from app.main import get_or_create_card_set
 from app.models import Card, CardSet
 
@@ -19,6 +27,12 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
             "display_card_total",
             "real_card_total",
             "release_year",
+            "series",
+            "legalities",
+            "ptcgo_code",
+            "release_date",
+            "source_updated_at",
+            "images",
             "list_of_images",
         ):
             with self.subTest(field=field):
@@ -26,6 +40,55 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         card_set = CardSet(name="Test", total_number=100, real_total_number=110)
         self.assertEqual(card_set.display_card_total, 100)
         self.assertEqual(card_set.real_card_total, 110)
+
+    def test_english_set_catalog_seed_is_complete_and_idempotent(self):
+        catalog = [
+            {
+                "id": "testset",
+                "name": "English Set Name",
+                "series": "Test Series",
+                "printedTotal": 100,
+                "total": 110,
+                "legalities": {"unlimited": "Legal"},
+                "ptcgoCode": "TS",
+                "releaseDate": "2024/01/02",
+                "updatedAt": "2024/01/02 12:00:00",
+                "images": {
+                    "symbol": "https://example.test/symbol.png",
+                    "logo": "https://example.test/logo.png",
+                },
+            }
+        ]
+        with TemporaryDirectory() as directory:
+            catalog_path = Path(directory) / "en.json"
+            catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+            engine = create_engine("sqlite:///:memory:")
+            try:
+                with engine.begin() as connection:
+                    Base.metadata.create_all(connection)
+                    with patch.object(main, "CARD_SET_CATALOG_PATH", catalog_path):
+                        main.seed_card_set_catalog(connection)
+                        main.seed_card_set_catalog(connection)
+
+                    rows = connection.execute(
+                        select(CardSet.__table__).where(
+                            CardSet.__table__.c.code == "testset"
+                        )
+                    ).mappings().all()
+                    self.assertEqual(len(rows), 1)
+                    card_set = rows[0]
+                    self.assertEqual(card_set["name"], "English Set Name")
+                    self.assertEqual(card_set["language"], "en")
+                    self.assertEqual(card_set["series"], "Test Series")
+                    self.assertEqual(card_set["display_card_total"], 100)
+                    self.assertEqual(card_set["real_card_total"], 110)
+                    self.assertEqual(card_set["ptcgo_code"], "TS")
+                    self.assertEqual(card_set["release_year"], 2024)
+                    self.assertEqual(card_set["release_date"], "2024/01/02")
+                    self.assertEqual(card_set["legalities"], {"unlimited": "Legal"})
+                    self.assertIn("symbol", card_set["images"])
+            finally:
+                engine.dispose()
 
     async def test_resolver_creates_a_set_from_legacy_form_fields(self):
         db = SimpleNamespace(
@@ -56,6 +119,40 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card_set.list_of_images, [])
         db.add.assert_called_once_with(card_set)
         db.flush.assert_awaited_once()
+
+    async def test_resolver_uses_ptcgo_code_for_seeded_sets(self):
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+
+            session_factory = async_sessionmaker(engine, expire_on_commit=False)
+            async with session_factory() as session:
+                seeded_set = CardSet(
+                    name="Base",
+                    code="base1",
+                    language="en",
+                    ptcgo_code="BS",
+                    series="Base",
+                )
+                session.add(seeded_set)
+                await session.commit()
+                seeded_id = seeded_set.id
+
+                resolved = await get_or_create_card_set(
+                    session,
+                    name="Base",
+                    code="BS",
+                    language="pt-BR",
+                    release_year=1999,
+                )
+
+                self.assertEqual(resolved.id, seeded_id)
+                self.assertEqual(resolved.code, "base1")
+                self.assertEqual(resolved.ptcgo_code, "BS")
+                self.assertEqual(resolved.language, "en")
+        finally:
+            await engine.dispose()
 
     async def test_blank_set_fields_do_not_create_a_set(self):
         db = SimpleNamespace(execute=AsyncMock(), add=Mock(), flush=AsyncMock())

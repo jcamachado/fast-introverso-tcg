@@ -11,14 +11,40 @@ from pydantic import ValidationError
 
 from app.grid_renderer import (
     GridCard,
+    MAX_CARDS_WITH_DETAILS,
     _header_layout,
+    _layout_for,
     _load_image,
     create_card_grid,
+    is_portuguese_card_language,
 )
 from app.main import CardGridRequest, create_server_card_grid
 
 
 class GridRendererTests(unittest.TestCase):
+    def test_grid_displays_price_details_for_up_to_25_cards(self):
+        self.assertEqual(MAX_CARDS_WITH_DETAILS, 25)
+
+    def test_grid_layout_reserves_space_for_price_details(self):
+        layout = _layout_for(
+            1,
+            320,
+            "",
+            "",
+            "",
+            "",
+            "pt-BR",
+            True,
+        )
+        self.assertEqual(layout.cell_height, layout.card_image_height + 112)
+
+    def test_grid_recognizes_portuguese_card_languages(self):
+        for language in ("pt", "pt-BR", "Português (Brasil)", "Portuguese"):
+            with self.subTest(language=language):
+                self.assertTrue(is_portuguese_card_language(language))
+
+        self.assertFalse(is_portuguese_card_language("English"))
+
     def test_grid_language_localizes_the_store_caption(self):
         image = Image.new("RGB", (1, 1))
         draw = ImageDraw.Draw(image)

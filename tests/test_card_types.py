@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
 
@@ -42,6 +42,9 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                 types=["Electric", "Fire", "Water"],
             )
 
+    def test_card_rarity_is_stored_as_text(self):
+        self.assertIsInstance(Card.__table__.c.rarity.type, String)
+
     async def test_create_form_builds_the_selected_card_subclass(self):
         cases = (
             ("pokemon", PokemonCard, {"hp": "70"}),
@@ -54,7 +57,16 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
         )
         for card_type, expected_class, fields in cases:
             with self.subTest(card_type=card_type):
-                db = SimpleNamespace(add=Mock(), commit=AsyncMock())
+                pikachu = Pokemon(pokedex_id=25, name="Pikachu")
+                db = SimpleNamespace(
+                    add=Mock(),
+                    commit=AsyncMock(),
+                    execute=AsyncMock(
+                        return_value=SimpleNamespace(
+                            scalars=lambda: [pikachu]
+                        )
+                    ),
+                )
                 with (
                     patch.object(
                         main,
@@ -84,6 +96,10 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsInstance(card, expected_class)
                 self.assertEqual(card.card_type, card_type)
                 self.assertEqual(card.value, 0)
+                if card_type == "pokemon":
+                    self.assertEqual(card.pokemons_in_art, [pikachu])
+                else:
+                    self.assertEqual(card.pokemons_in_art, [])
                 self.assertEqual(response.status_code, 303)
 
     def test_energy_count_is_limited_to_one_byte(self):
@@ -156,6 +172,98 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
         db.delete.assert_awaited_once_with(old_card)
         self.assertEqual(response.headers["location"], "/cards/90")
 
+    async def test_editing_card_relinks_pokemon_without_lazy_load_errors(self):
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+
+            session_factory = async_sessionmaker(engine, expire_on_commit=False)
+            async with session_factory() as session:
+                user = User(username="collector", password_hash="test")
+                session.add(user)
+                await session.flush()
+
+                session.add_all([
+                    Pokemon(pokedex_id=150, name="Mewtwo"),
+                    Pokemon(pokedex_id=151, name="Mew"),
+                ])
+                card = PokemonCard(
+                    name="Pikachu",
+                    owner_id=user.id,
+                    pokemons_in_art=[],
+                )
+                session.add(card)
+                await session.commit()
+
+                with (
+                    patch.object(
+                        main,
+                        "get_owned_card_group",
+                        new=AsyncMock(return_value=None),
+                    ),
+                    patch.object(
+                        main,
+                        "get_or_create_card_set",
+                        new=AsyncMock(return_value=None),
+                    ),
+                ):
+                    response = await main.edit_card(
+                        request=SimpleNamespace(),
+                        card_id=card.id,
+                        name="Mewtwo & Mew-GX",
+                        card_type="pokemon",
+                        display_name=None,
+                        language=None,
+                        condition=None,
+                        artist=None,
+                        is_ex=False,
+                        is_big_ex=False,
+                        is_mega=False,
+                        is_v=False,
+                        is_vmax=False,
+                        is_vstar=False,
+                        is_delta_species=False,
+                        is_team_rocket=False,
+                        is_shiny=False,
+                        is_radiant=False,
+                        is_dark=False,
+                        is_light=False,
+                        stamp=None,
+                        holo_type=None,
+                        card_owner_id=None,
+                        energy_types=None,
+                        rarity=None,
+                        hp=None,
+                        level=None,
+                        stage=None,
+                        evolves_from=None,
+                        evolves_to=None,
+                        group_id=None,
+                        variant=None,
+                        collection_name=None,
+                        collection_number=None,
+                        number=None,
+                        release_year=None,
+                        extra_data=None,
+                        quantity=1,
+                        value=0,
+                        picture=None,
+                        db=session,
+                        current_user=SimpleNamespace(id=user.id),
+                    )
+
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(
+                    sorted(
+                        pokemon.pokedex_id
+                        for pokemon in card.pokemons_in_art
+                    ),
+                    [150, 151],
+                )
+        finally:
+            await engine.dispose()
+
     async def test_subclasses_round_trip_through_the_shared_cards_table(self):
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         try:
@@ -181,6 +289,7 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                         name="Pikachu",
                         owner_id=user.id,
                         hp=60,
+                        rarity="Ultra rare",
                         pokemons_in_art=[pikachu],
                     ),
                     TrainerCard(
@@ -216,6 +325,7 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                 ["pokemon", "trainer", "energy"],
             )
             self.assertEqual(cards[0].hp, 60)
+            self.assertEqual(cards[0].rarity, "Ultra rare")
             self.assertTrue(cards[1].is_tool)
             self.assertEqual(cards[2].energies_provided, 1)
             self.assertEqual(

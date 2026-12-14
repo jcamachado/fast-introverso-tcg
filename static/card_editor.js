@@ -1,0 +1,274 @@
+(function () {
+    function normalizePokemonName(name) {
+        return name.normalize("NFKD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[\u2018\u2019]/g, "'")
+            .trim()
+            .replace(/\s+/g, " ")
+            .toLowerCase();
+    }
+
+    function pokemonIdsInName(cardName, pokemonOptions) {
+        const haystack = normalizePokemonName(cardName);
+        if (!haystack) return [];
+
+        const matches = [];
+        for (const pokemon of pokemonOptions) {
+            if (!pokemon.name) continue;
+            let start = haystack.indexOf(pokemon.name);
+            while (start !== -1) {
+                matches.push({
+                    id: pokemon.id,
+                    start,
+                    end: start + pokemon.name.length
+                });
+                start = haystack.indexOf(pokemon.name, start + 1);
+            }
+        }
+
+        const ids = new Set();
+        for (const match of matches) {
+            const containedInLongerName = matches.some((other) =>
+                other.start <= match.start
+                && match.end <= other.end
+                && (other.end - other.start) > (match.end - match.start)
+            );
+            if (!containedInLongerName) ids.add(match.id);
+        }
+        return [...ids].sort((left, right) => Number(left) - Number(right));
+    }
+
+    function normalizeSetValue(value) {
+        return String(value || "").trim().toLocaleLowerCase();
+    }
+
+    function initializeSetAutocomplete(root) {
+        const setNameInput = root.querySelector("#set-name");
+        const setCodeInput = root.querySelector("#set-code");
+        const setNameOptions = Array.from(
+            root.querySelectorAll("#card-set-name-options option")
+        );
+        const setCodeOptions = Array.from(
+            root.querySelectorAll("#card-set-code-options option")
+        );
+        if (!setNameInput || !setCodeInput) return;
+
+        let autoFilledSetName = null;
+        let autoFilledSetCode = null;
+
+        function syncCodeFromName() {
+            const name = normalizeSetValue(setNameInput.value);
+            const option = setNameOptions.find(
+                (candidate) => normalizeSetValue(candidate.value) === name
+            );
+            if (option) {
+                setCodeInput.value = option.dataset.setCode || "";
+                autoFilledSetName = setNameInput.value;
+                autoFilledSetCode = setCodeInput.value;
+            } else if (
+                autoFilledSetName !== null
+                && name !== normalizeSetValue(autoFilledSetName)
+                && setCodeInput.value === autoFilledSetCode
+            ) {
+                setCodeInput.value = "";
+                autoFilledSetName = null;
+                autoFilledSetCode = null;
+            }
+        }
+
+        function syncNameFromCode() {
+            const code = normalizeSetValue(setCodeInput.value);
+            const matchingOptions = setCodeOptions.filter(
+                (candidate) => normalizeSetValue(candidate.value) === code
+            );
+            const currentName = normalizeSetValue(setNameInput.value);
+            const option = matchingOptions.find(
+                (candidate) => normalizeSetValue(candidate.dataset.setName) === currentName
+            ) || matchingOptions[0];
+            if (option) {
+                setNameInput.value = option.dataset.setName || "";
+                autoFilledSetCode = setCodeInput.value;
+                autoFilledSetName = setNameInput.value;
+            } else if (
+                autoFilledSetCode !== null
+                && code !== normalizeSetValue(autoFilledSetCode)
+                && setNameInput.value === autoFilledSetName
+            ) {
+                setNameInput.value = "";
+                autoFilledSetName = null;
+                autoFilledSetCode = null;
+            }
+        }
+
+        setNameInput.addEventListener("input", syncCodeFromName);
+        setNameInput.addEventListener("change", syncCodeFromName);
+        setCodeInput.addEventListener("input", syncNameFromCode);
+        setCodeInput.addEventListener("change", syncNameFromCode);
+    }
+
+    function initializeLanguagePicker(root) {
+        const picker = root.querySelector("[data-language-picker]");
+        if (!picker) return;
+
+        const input = picker.querySelector('input[name="language"]');
+        const toggle = picker.querySelector(".language-picker-toggle");
+        const menu = picker.querySelector(".language-picker-menu");
+        const flag = toggle?.querySelector(".language-flag-preview");
+        const emoji = toggle?.querySelector(".language-emoji-preview");
+        const placeholder = toggle?.querySelector(".language-picker-placeholder");
+        const options = Array.from(picker.querySelectorAll(".language-picker-option"));
+        if (!input || !toggle || !menu) return;
+
+        function applyValue(value) {
+            const selected = options.find((option) => option.dataset.value === value);
+            const flagSrc = selected?.dataset.flag || "";
+            const emojiValue = selected?.dataset.emoji || "";
+
+            if (flag) {
+                flag.hidden = !flagSrc;
+                if (flagSrc) {
+                    flag.src = flagSrc;
+                    flag.alt = "";
+                } else {
+                    flag.removeAttribute("src");
+                }
+            }
+            if (emoji) {
+                emoji.textContent = emojiValue;
+                emoji.hidden = Boolean(flagSrc) || !emojiValue;
+            }
+            if (placeholder) {
+                placeholder.hidden = Boolean(flagSrc || emojiValue);
+            }
+
+            for (const option of options) {
+                const isSelected = option === selected;
+                option.classList.toggle("is-selected", isSelected);
+                option.setAttribute("aria-selected", String(isSelected));
+            }
+
+            toggle.title = selected?.dataset.mnemonic || "Select card language";
+            toggle.setAttribute(
+                "aria-label",
+                selected?.dataset.mnemonic
+                    ? `Card language: ${selected.dataset.mnemonic}`
+                    : "Select card language"
+            );
+        }
+
+        function closeMenu() {
+            menu.hidden = true;
+            toggle.setAttribute("aria-expanded", "false");
+        }
+
+        function openMenu() {
+            menu.hidden = false;
+            toggle.setAttribute("aria-expanded", "true");
+            const rect = toggle.getBoundingClientRect();
+            menu.classList.toggle(
+                "opens-up",
+                window.innerHeight - rect.bottom < 280 && rect.top > 280
+            );
+        }
+
+        toggle.addEventListener("click", () => {
+            if (menu.hidden) {
+                openMenu();
+            } else {
+                closeMenu();
+            }
+        });
+
+        for (const option of options) {
+            option.addEventListener("click", () => {
+                input.value = option.dataset.value || "";
+                applyValue(input.value);
+                closeMenu();
+                toggle.focus();
+            });
+        }
+
+        picker.addEventListener("keydown", (event) => {
+            if (event.key !== "Escape") return;
+            closeMenu();
+            toggle.focus();
+        });
+
+        const handleDocumentClick = (event) => {
+            if (!picker.isConnected) {
+                document.removeEventListener("click", handleDocumentClick);
+                return;
+            }
+            if (!picker.contains(event.target)) closeMenu();
+        };
+        document.addEventListener("click", handleDocumentClick);
+
+        applyValue(input.value);
+    }
+
+    function initializeCardEditor(root) {
+        initializeLanguagePicker(root);
+        initializeSetAutocomplete(root);
+
+        const cardTypeSelect = root.querySelector("#card-type");
+        if (!cardTypeSelect) return;
+
+        const cardTypeSections = root.querySelectorAll("[data-card-fields]");
+        const pokemonNameInput = root.querySelector("#card-name");
+        const pokedexIdIndicator = root.querySelector("#pokedex-id-indicator");
+        const pokemonOptions = Array.from(
+            root.querySelectorAll("#pokemon-name-options option")
+        ).map((option) => ({
+            id: option.dataset.pokedexId,
+            name: normalizePokemonName(option.value)
+        }));
+
+        function updatePokedexIdIndicator() {
+            if (!pokedexIdIndicator) return;
+            const pokedexIds = cardTypeSelect.value === "pokemon" && pokemonNameInput
+                ? pokemonIdsInName(pokemonNameInput.value, pokemonOptions)
+                : [];
+            if (!pokedexIds.length) {
+                pokedexIdIndicator.textContent = "";
+                pokedexIdIndicator.hidden = true;
+                return;
+            }
+            pokedexIdIndicator.textContent = pokedexIds.map((id) => `#${id}`).join(", ");
+            pokedexIdIndicator.hidden = false;
+        }
+
+        function updateCardTypeFields() {
+            for (const section of cardTypeSections) {
+                const visibleTypes = section.dataset.cardFields.split(",").map((type) => type.trim());
+                const hidden = !visibleTypes.includes(cardTypeSelect.value);
+                section.hidden = hidden;
+                for (const field of section.querySelectorAll("input, select, textarea")) {
+                    field.disabled = hidden;
+                }
+            }
+            if (pokemonNameInput) {
+                if (cardTypeSelect.value === "pokemon") {
+                    pokemonNameInput.setAttribute("list", "pokemon-name-options");
+                } else {
+                    pokemonNameInput.removeAttribute("list");
+                }
+            }
+            updatePokedexIdIndicator();
+        }
+
+        cardTypeSelect.addEventListener("change", updateCardTypeFields);
+        if (pokemonNameInput) {
+            pokemonNameInput.addEventListener("input", updatePokedexIdIndicator);
+            pokemonNameInput.addEventListener("change", updatePokedexIdIndicator);
+        }
+        updateCardTypeFields();
+    }
+
+    window.initializeCardEditor = initializeCardEditor;
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => initializeCardEditor(document));
+    } else {
+        initializeCardEditor(document);
+    }
+})();

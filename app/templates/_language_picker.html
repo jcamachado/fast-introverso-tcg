@@ -1,0 +1,69 @@
+<div class="language-picker" data-language-picker>
+    <input type="hidden" name="language" id="card-language" value="{{ current_language or '' }}">
+    <button
+        type="button"
+        class="language-picker-toggle"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        aria-label="Select card language"
+    >
+        <img class="language-flag-preview" alt="" hidden>
+        <span class="language-emoji-preview" aria-hidden="true" hidden></span>
+        <i class="bi bi-globe2 language-picker-placeholder" aria-hidden="true"></i>
+    </button>
+    <div class="language-picker-menu" role="listbox" aria-label="Card languages" hidden>
+        <button
+            type="button"
+            class="language-picker-option"
+            role="option"
+            data-value=""
+            data-mnemonic=""
+            aria-selected="false"
+        >
+            <span class="language-picker-option-label">No language</span>
+        </button>
+        {% if current_language and current_language not in card_language_codes %}
+        {% set current_flag = card_language_flags.get(current_language|lower, '') %}
+        {% set current_emoji = card_language_flag_emojis.get(current_language|lower, '') %}
+        <button
+            type="button"
+            class="language-picker-option"
+            role="option"
+            data-value="{{ current_language }}"
+            data-flag="{{ current_flag }}"
+            data-emoji="{{ current_emoji }}"
+            data-mnemonic="{{ current_language }}"
+            aria-selected="false"
+        >
+            {% if current_flag %}
+            <img class="language-picker-option-flag" src="{{ current_flag }}" alt="">
+            {% elif current_emoji %}
+            <span class="language-picker-option-emoji" aria-hidden="true">{{ current_emoji }}</span>
+            {% endif %}
+            <span class="language-picker-option-mnemonic">{{ current_language }}</span>
+        </button>
+        {% endif %}
+        {% for language in card_languages %}
+        {% set language_flag = card_language_flags.get(language.code|lower, '') %}
+        {% set language_emoji = card_language_flag_emojis.get(language.code|lower, '') %}
+        <button
+            type="button"
+            class="language-picker-option"
+            role="option"
+            data-value="{{ language.code }}"
+            data-flag="{{ language_flag }}"
+            data-emoji="{{ language_emoji }}"
+            data-mnemonic="{{ language.code }}"
+            aria-selected="false"
+        >
+            {% if language_flag %}
+            <img class="language-picker-option-flag" src="{{ language_flag }}" alt="">
+            {% elif language_emoji %}
+            <span class="language-picker-option-emoji" aria-hidden="true">{{ language_emoji }}</span>
+            {% endif %}
+            <span class="language-picker-option-mnemonic">{{ language.code }}</span>
+            <span class="language-picker-option-label">{{ language.name }}</span>
+        </button>
+        {% endfor %}
+    </div>
+</div>

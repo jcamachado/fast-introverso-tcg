@@ -17,79 +17,29 @@
 
 {% block title %}Add Detailed Card{% endblock %}
 
-{% block custom_styles %}
-    .card-editor-form {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-        align-items: start;
-        gap: 0.85rem 1rem;
-    }
-
-    .card-editor-form > .mb-3,
-    .card-editor-form > .form-group {
-        margin: 0 !important;
-        min-width: 0;
-    }
-
-    .card-editor-form > section {
-        grid-column: 1 / -1;
-        margin: 0 !important;
-    }
-
-    .card-editor-form [data-card-fields][hidden] {
-        display: none !important;
-    }
-
-    .card-editor-form .row.g-3 {
-        row-gap: 0.85rem;
-    }
-
-    .card-editor-form label {
-        font-size: 0.92rem;
-        font-weight: 600;
-    }
-
-    .language-control {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-    }
-
-    .language-flag-preview {
-        width: 1.65rem;
-        height: 1.65rem;
-        flex: 0 0 1.65rem;
-        border: 1px solid var(--border);
-        border-radius: 50%;
-        background: #f1f3f7;
-        object-fit: contain;
-    }
-
-    .language-emoji-preview {
-        flex: 0 0 1.65rem;
-        font-size: 1.35rem;
-        text-align: center;
-        line-height: 1;
-    }
-{% endblock %}
-
 {% block content %}
     <h1>Add Detailed Card</h1>
 <div class="surface p-4">
     <h2 class="h4 mb-4">Card details</h2>
 
     <form class="card-editor-form" method="post" enctype="multipart/form-data">
-        <section class="mb-4 p-3 border rounded" aria-labelledby="card-image-heading">
+        <section
+            class="mb-4 p-3 border rounded card-editor-image-panel"
+            aria-labelledby="card-image-heading"
+        >
             <h2 id="card-image-heading" class="h5">Start with your card image</h2>
             <p class="text-muted">Upload a picture to identify the card. Text recognition runs in your browser; the picture is saved with the card when you submit.</p>
             <label for="picture" class="form-label">Card image</label>
             <input id="picture" type="file" name="picture" class="form-control" accept="image/*">
             <div class="mt-3">
-                <img id="uploaded-card-preview" class="img-thumbnail d-none" alt="Uploaded card preview" style="max-width: 220px;">
+                <img id="uploaded-card-preview" class="card-editor-image d-none" alt="Uploaded card preview">
             </div>
         </section>
 
-        <section class="mb-4 p-3 border rounded" aria-labelledby="tcgdex-search-heading">
+        <section
+            class="mb-4 p-3 border rounded card-editor-suggestions"
+            aria-labelledby="tcgdex-search-heading"
+        >
             <h2 id="tcgdex-search-heading" class="h5">Suggested TCGdex matches</h2>
             <p class="text-muted">Upload an image to read its text and find matching cards. You can edit the detected name before searching.</p>
             <div class="input-group">
@@ -144,24 +94,6 @@
         </div>
 
         <div class="mb-3">
-            <label class="form-label" for="card-language">Card language</label>
-            <div class="language-control">
-                <select id="card-language" name="language" class="form-select">
-                    <option value="" data-flag="" data-emoji="">Select a language</option>
-                    {% for language in card_languages %}
-                    <option
-                        value="{{ language.code }}"
-                        data-flag="{{ card_language_flags.get(language.code|lower, '') }}"
-                        data-emoji="{{ card_language_flag_emojis.get(language.code|lower, '') }}"
-                    >{{ language.name }}</option>
-                    {% endfor %}
-                </select>
-                <img id="card-language-flag" class="language-flag-preview" alt="" hidden>
-                <span id="card-language-emoji" class="language-emoji-preview" aria-hidden="true" hidden></span>
-            </div>
-        </div>
-
-        <div class="mb-3">
             <label class="form-label" for="card-group">Group</label>
             <select id="card-group" name="group_id" class="form-select">
                 <option value="">No group</option>
@@ -190,11 +122,17 @@
 
         <div class="mb-3">
             <label class="form-label">Set name</label>
-            <input
-                type="text"
-                name="collection_name"
-                class="form-control"
-            >
+            <div class="field-with-language">
+                <input
+                    id="set-name"
+                    type="text"
+                    name="collection_name"
+                    class="form-control"
+                    list="card-set-name-options"
+                >
+                {% set current_language = '' %}
+                {% include "_language_picker.html" %}
+            </div>
         </div>
 
         <div class="mb-3">
@@ -234,7 +172,14 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="set-code">Set code</label>
-                    <input id="set-code" type="text" name="set_code" class="form-control" maxlength="30">
+                    <input
+                        id="set-code"
+                        type="text"
+                        name="set_code"
+                        class="form-control"
+                        maxlength="30"
+                        list="card-set-code-options"
+                    >
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="release-year">Release year</label>
@@ -254,7 +199,11 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="holo-type">Holo type</label>
-                    <input id="holo-type" type="text" name="holo_type" class="form-control" maxlength="50">
+                    <select id="holo-type" name="holo_type" class="form-select">
+                        <option value="">Select a holo type</option>
+                        <option value="Foil">Foil</option>
+                        <option value="Reverse Foil">Reverse Foil</option>
+                    </select>
                 </div>
                 <div class="col-md-6" data-card-fields="pokemon,energy">
                     <label class="form-label" for="energy-type">Energy type</label>
@@ -266,9 +215,14 @@
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="rarity">Rarity</label>
-                    <input id="rarity" type="number" name="rarity" class="form-control" step="1">
+                    <select id="rarity" name="rarity" class="form-select">
+                        <option value="">Select a rarity</option>
+                        {% for rarity in card_rarities %}
+                        <option value="{{ rarity }}">{{ rarity }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
-                <div class="col-12">
+                <div class="col-md-6">
                     <label class="form-label" for="body-text">Body text</label>
                     <textarea id="body-text" name="body_text" class="form-control" rows="3"></textarea>
                 </div>
@@ -310,7 +264,7 @@
                     <input id="evolves-to" type="text" name="evolves_to" class="form-control">
                 </div>
             </div>
-            <div class="row g-2 mt-2" data-card-fields="pokemon">
+            <div class="card-editor-checkboxes mt-2" data-card-fields="pokemon">
                 {% for field, label in [
                     ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
                     ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
@@ -318,11 +272,9 @@
                     ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
                     ('is_dark', 'Dark'), ('is_light', 'Light')
                 ] %}
-                <div class="col-6 col-md-4 col-lg-3">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
-                        <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-                    </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
+                    <label class="form-check-label" for="{{ field }}">{{ label }}</label>
                 </div>
                 {% endfor %}
             </div>
@@ -330,16 +282,14 @@
 
         <section class="mb-4 p-3 border rounded" data-card-fields="trainer">
             <h2 class="h5">Trainer details</h2>
-            <div class="row g-2">
+            <div class="card-editor-checkboxes">
                 {% for field, label in [
                     ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
                     ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
                 ] %}
-                <div class="col-6 col-md-4">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
-                        <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-                    </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
+                    <label class="form-check-label" for="{{ field }}">{{ label }}</label>
                 </div>
                 {% endfor %}
             </div>
@@ -394,19 +344,23 @@
             ></textarea>
         </div>
 
-        <button type="submit" class="btn btn-primary">
-            <i class="bi bi-plus-circle me-1"></i>
-            Create Card
-        </button>
+        <div class="card-editor-actions">
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-plus-circle me-1"></i>
+                Create Card
+            </button>
 
-        <a href="/cards" class="btn btn-outline-secondary">
-            Cancel
-        </a>
+            <a href="/cards" class="btn btn-outline-secondary">
+                Cancel
+            </a>
+        </div>
+        {% include "_card_set_options.html" %}
     </form>
 </div>
 {% endblock %}
 
 {% block extra_js %}
+<script src="/static/card_editor.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
     const pictureInput = document.getElementById("picture");
@@ -417,41 +371,66 @@
     const tcgdexResults = document.getElementById("tcgdex-results");
     const cardTypeSelect = document.getElementById("card-type");
     const cardTypeSections = document.querySelectorAll("[data-card-fields]");
-    const cardLanguageSelect = document.getElementById("card-language");
-    const cardLanguageFlag = document.getElementById("card-language-flag");
-    const cardLanguageEmoji = document.getElementById("card-language-emoji");
     const pokemonNameInput = document.getElementById("card-name");
     const pokedexIdIndicator = document.getElementById("pokedex-id-indicator");
-    const pokemonNameOptions = Array.from(
+    const pokemonOptions = Array.from(
         document.querySelectorAll("#pokemon-name-options option")
-    );
-    const pokemonIdByName = new Map(
-        pokemonNameOptions.map((option) => [
-            normalizePokemonName(option.value),
-            option.dataset.pokedexId
-        ])
-    );
+    ).map((option) => ({
+        id: option.dataset.pokedexId,
+        name: normalizePokemonName(option.value)
+    }));
     let ocrWorker = null;
     let previewUrl = null;
 
     function normalizePokemonName(name) {
         return name.normalize("NFKD")
             .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[\u2018\u2019]/g, "'")
             .trim()
             .replace(/\s+/g, " ")
-            .toLocaleLowerCase();
+            .toLowerCase();
+    }
+
+    function pokemonIdsInName(cardName) {
+        const haystack = normalizePokemonName(cardName);
+        if (!haystack) return [];
+
+        const matches = [];
+        for (const pokemon of pokemonOptions) {
+            if (!pokemon.name) continue;
+            let start = haystack.indexOf(pokemon.name);
+            while (start !== -1) {
+                matches.push({
+                    id: pokemon.id,
+                    start,
+                    end: start + pokemon.name.length
+                });
+                start = haystack.indexOf(pokemon.name, start + 1);
+            }
+        }
+
+        const ids = new Set();
+        for (const match of matches) {
+            const containedInLongerName = matches.some((other) =>
+                other.start <= match.start
+                && match.end <= other.end
+                && (other.end - other.start) > (match.end - match.start)
+            );
+            if (!containedInLongerName) ids.add(match.id);
+        }
+        return [...ids].sort((left, right) => Number(left) - Number(right));
     }
 
     function updatePokedexIdIndicator() {
-        const pokedexId = cardTypeSelect.value === "pokemon"
-            ? pokemonIdByName.get(normalizePokemonName(pokemonNameInput.value))
-            : null;
-        if (!pokedexId) {
+        const pokedexIds = cardTypeSelect.value === "pokemon"
+            ? pokemonIdsInName(pokemonNameInput.value)
+            : [];
+        if (!pokedexIds.length) {
             pokedexIdIndicator.textContent = "";
             pokedexIdIndicator.hidden = true;
             return;
         }
-        pokedexIdIndicator.textContent = `#${pokedexId}`;
+        pokedexIdIndicator.textContent = pokedexIds.map((id) => `#${id}`).join(", ");
         pokedexIdIndicator.hidden = false;
     }
 
@@ -470,22 +449,6 @@
             pokemonNameInput.removeAttribute("list");
         }
         updatePokedexIdIndicator();
-    }
-
-    function updateCardLanguageFlag() {
-        const flag = cardLanguageSelect.selectedOptions[0]?.dataset.flag;
-        const emoji = cardLanguageSelect.selectedOptions[0]?.dataset.emoji;
-        if (!flag) {
-            cardLanguageFlag.hidden = true;
-            cardLanguageFlag.removeAttribute("src");
-        } else {
-            cardLanguageFlag.src = flag;
-            cardLanguageFlag.alt = "";
-            cardLanguageFlag.title = cardLanguageSelect.selectedOptions[0].textContent.trim();
-            cardLanguageFlag.hidden = false;
-        }
-        cardLanguageEmoji.textContent = emoji || "";
-        cardLanguageEmoji.hidden = Boolean(flag) || !emoji;
     }
 
     function clearMatchedCard() {
@@ -636,7 +599,6 @@
     cardTypeSelect.addEventListener("change", updateCardTypeFields);
     pokemonNameInput.addEventListener("input", updatePokedexIdIndicator);
     pokemonNameInput.addEventListener("change", updatePokedexIdIndicator);
-    cardLanguageSelect.addEventListener("change", updateCardLanguageFlag);
     tcgdexSearch.addEventListener("input", clearMatchedCard);
     tcgdexSearch.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
@@ -650,6 +612,5 @@
         if (previewUrl) URL.revokeObjectURL(previewUrl);
     });
     updateCardTypeFields();
-    updateCardLanguageFlag();
 </script>
 {% endblock %}

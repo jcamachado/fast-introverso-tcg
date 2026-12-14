@@ -1,0 +1,358 @@
+/* Shared layout for the create, edit, and modal card forms. */
+.card-editor-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 0.85rem 1rem;
+}
+
+@media (min-width: 768px) {
+    .card-editor-form {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.card-editor-form > .mb-3,
+.card-editor-form > .form-group {
+    margin: 0 !important;
+    min-width: 0;
+}
+
+.card-editor-form > section {
+    grid-column: 1 / -1;
+    margin: 0 !important;
+    min-width: 0;
+}
+
+@media (min-width: 768px) {
+    .card-editor-form > .card-editor-image-panel {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .card-editor-form > .card-editor-suggestions {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .card-editor-form > .card-editor-edit-top {
+        grid-column: 1 / -1;
+    }
+
+    .card-editor-edit-top {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(12rem, 0.75fr);
+        align-items: start;
+        gap: 1rem;
+    }
+
+    .card-editor-primary-fields {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-content: start;
+        gap: 0.75rem;
+    }
+
+    .card-editor-edit-top .card-editor-media {
+        grid-column: 2;
+        grid-row: 1;
+    }
+}
+
+.card-editor-edit-top .card-editor-media {
+    min-width: 0;
+}
+
+.card-editor-edit-top .card-editor-image {
+    max-height: 17rem;
+}
+
+@media (max-width: 767.98px) {
+    .card-editor-edit-top {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.75rem;
+    }
+}
+
+.card-editor-form .card-editor-section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 0.75rem 1rem;
+}
+
+@media (min-width: 768px) {
+    .card-editor-form .card-editor-section {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.card-editor-form .card-editor-section .row {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-inline: 0;
+}
+
+.card-editor-set-row > .form-group {
+    min-width: 0;
+}
+
+.card-editor-name-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 0.65rem;
+}
+
+.card-editor-set-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, 0.45fr) auto;
+    align-items: end;
+    gap: 0.5rem;
+}
+
+.card-editor-set-language .language-picker-toggle {
+    width: 2.3rem;
+    height: 2.3rem;
+}
+
+.card-editor-condition {
+    width: 15ch;
+    max-width: 100%;
+}
+
+.card-editor-checkboxes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.75rem;
+    margin: 0 !important;
+}
+
+.card-editor-checkboxes > .form-check {
+    margin: 0;
+    padding-left: 1.5em;
+}
+
+.card-editor-checkboxes .form-check-label {
+    font-size: 0.88rem;
+}
+
+.card-editor-form [data-card-fields][hidden] {
+    display: none !important;
+}
+
+.card-editor-form .row.g-3 {
+    row-gap: 0.85rem;
+}
+
+.card-editor-form label {
+    font-size: 0.92rem;
+    font-weight: 600;
+}
+
+.card-editor-form .form-group > label,
+.card-editor-form > .mb-3 > label {
+    display: block;
+    margin-bottom: 0.35rem;
+}
+
+.card-editor-form input:not([type="checkbox"]):not([type="file"]),
+.card-editor-form textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--ink);
+}
+
+.card-editor-form input:not([type="checkbox"]):not([type="file"]):focus,
+.card-editor-form textarea:focus,
+.card-editor-form select:focus {
+    border-color: var(--brand);
+    outline: 0;
+    box-shadow: 0 0 0 0.2rem rgba(49, 87, 213, 0.14);
+}
+
+.card-editor-form textarea {
+    min-height: 5.5rem;
+    resize: vertical;
+}
+
+.card-editor-image {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    max-height: 22rem;
+    height: auto;
+    object-fit: contain;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: #f1f3f7;
+}
+
+.card-editor-media .card-editor-image {
+    margin-bottom: 0.5rem;
+}
+
+.card-editor-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+#cardEditorModal .card-editor-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    padding: 0.75rem 0 0.25rem;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.field-with-language {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.field-with-language > input,
+.field-with-language > .form-control {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.language-picker {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.language-picker-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.3rem;
+    height: 2.3rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: #fff;
+    color: var(--muted);
+    cursor: pointer;
+}
+
+.language-picker-toggle:hover,
+.language-picker-toggle:focus-visible {
+    border-color: var(--brand);
+    outline: 0;
+    box-shadow: 0 0 0 0.18rem rgba(49, 87, 213, 0.14);
+}
+
+.language-flag-preview {
+    width: 1.4rem;
+    height: 1.4rem;
+    min-width: 1.4rem;
+    max-width: 1.4rem;
+    flex: 0 0 1.4rem;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: #f1f3f7;
+    object-fit: cover;
+}
+
+.language-emoji-preview {
+    flex: 0 0 1.4rem;
+    font-size: 1.15rem;
+    line-height: 1;
+    text-align: center;
+}
+
+.language-picker-placeholder {
+    font-size: 1.05rem;
+}
+
+.language-picker-menu {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    right: 0;
+    z-index: 1080;
+    width: 16rem;
+    max-height: 18rem;
+    overflow-y: auto;
+    padding: 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+    background: #fff;
+    box-shadow: 0 12px 30px rgba(34, 48, 85, 0.16);
+}
+
+.language-picker-menu[hidden] {
+    display: none;
+}
+
+.language-picker-menu.opens-up {
+    top: auto;
+    bottom: calc(100% + 0.3rem);
+}
+
+.language-picker-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.42rem 0.5rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: transparent;
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+}
+
+.language-picker-option:hover,
+.language-picker-option:focus-visible {
+    background: #eef2ff;
+    outline: 0;
+}
+
+.language-picker-option.is-selected {
+    background: #e2e9ff;
+}
+
+.language-picker-option-flag {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 1.25rem;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.language-picker-option-emoji {
+    width: 1.25rem;
+    flex: 0 0 1.25rem;
+    font-size: 1.05rem;
+    line-height: 1;
+    text-align: center;
+}
+
+.language-picker-option-mnemonic {
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.language-picker-option-label {
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
