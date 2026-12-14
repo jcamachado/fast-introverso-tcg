@@ -62,8 +62,10 @@ from app.card_form import (  # noqa: F401 - re-exported for existing callers/tes
     parse_form_float,
     parse_optional_form_int,
 )
+from app.artists import CARD_ARTISTS
 from app.card_metadata import (
     CARD_CONDITIONS,
+    POKEMON_ENERGY_TYPES,
     calculate_color_value,
     order_cards_by_color_proximity,
 )
@@ -136,25 +138,25 @@ CARD_LANGUAGES = (
 )
 CARD_LANGUAGE_CODES = {language["code"] for language in CARD_LANGUAGES}
 CARD_LANGUAGE_FLAGS = {
-    "pt-br": "/static/flags/pt-br.png",
-    "portuguese": "/static/flags/pt-br.png",
-    "português (brasil)": "/static/flags/pt-br.png",
-    "en": "/static/flags/en-us.png",
-    "en-us": "/static/flags/en-us.png",
-    "english": "/static/flags/en-us.png",
-    "ja": "/static/flags/jp.png",
-    "jp": "/static/flags/jp.png",
-    "japanese": "/static/flags/jp.png",
-    "日本語": "/static/flags/jp.png",
-    "fr": "/static/flags/fr.png",
-    "french": "/static/flags/fr.png",
-    "français": "/static/flags/fr.png",
-    "de": "/static/flags/de.png",
-    "german": "/static/flags/de.png",
-    "deutsch": "/static/flags/de.png",
-    "it": "/static/flags/it.png",
-    "italian": "/static/flags/it.png",
-    "italiano": "/static/flags/it.png",
+    "pt-br": "/static/template-imgs/flags/pt-br.png",
+    "portuguese": "/static/template-imgs/flags/pt-br.png",
+    "português (brasil)": "/static/template-imgs/flags/pt-br.png",
+    "en": "/static/template-imgs/flags/en-us.png",
+    "en-us": "/static/template-imgs/flags/en-us.png",
+    "english": "/static/template-imgs/flags/en-us.png",
+    "ja": "/static/template-imgs/flags/jp.png",
+    "jp": "/static/template-imgs/flags/jp.png",
+    "japanese": "/static/template-imgs/flags/jp.png",
+    "日本語": "/static/template-imgs/flags/jp.png",
+    "fr": "/static/template-imgs/flags/fr.png",
+    "french": "/static/template-imgs/flags/fr.png",
+    "français": "/static/template-imgs/flags/fr.png",
+    "de": "/static/template-imgs/flags/de.png",
+    "german": "/static/template-imgs/flags/de.png",
+    "deutsch": "/static/template-imgs/flags/de.png",
+    "it": "/static/template-imgs/flags/it.png",
+    "italian": "/static/template-imgs/flags/it.png",
+    "italiano": "/static/template-imgs/flags/it.png",
 }
 CARD_LANGUAGE_FLAG_EMOJIS = {
     "es": "🇪🇸",
@@ -751,6 +753,7 @@ async def list_cards(
             "bulk_error": bulk_error,
             "user": current_user,
             "card_types": CARD_TYPES,
+            "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
         }
@@ -922,7 +925,7 @@ async def share_cards(
             card.name,
             card.display_name or "",
             card.language or "",
-            card.variant or "",
+            card.holo_pattern or "",
             card.card_set.name if card.card_set else "",
             card.number or "",
             card.collection_number or "",
@@ -1103,7 +1106,9 @@ async def create_card_page(
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
             "card_rarities": CARD_RARITIES,
+            "card_artists": CARD_ARTISTS,
             "card_types": CARD_TYPES,
+            "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "pokemon_names": POKEMON_NAME_OPTIONS,
         }
     )
@@ -1492,13 +1497,14 @@ async def create_card(
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
-    energy_types: Optional[str] = Form(None),
+    energy_type_1: Optional[str] = Form(None),
+    energy_type_2: Optional[str] = Form(None),
     extra_text_name: Optional[str] = Form(None, max_length=100),
     rarity: Optional[str] = Form(None, max_length=50),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
-    variant: Optional[str] = Form(None),
+    holo_pattern: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
     number_in_set: Optional[str] = Form(None),
@@ -1521,8 +1527,10 @@ async def create_card(
         hp=hp,
         level=level,
         energies_provided=energies_provided,
-        energy_types=energy_types,
+        energy_type_1=energy_type_1,
+        energy_type_2=energy_type_2,
         condition=condition,
+        allow_rainbow=selected_card_type == "energy",
     )
     card_owner_id = parsed_form.card_owner_id
     hp = parsed_form.hp
@@ -1576,7 +1584,7 @@ async def create_card(
         artist=artist,
         stamp=stamp,
         holo_type=holo_type,
-        variant=variant,
+        holo_pattern=holo_pattern,
         number_in_set=number_in_set,
         number=number,
         collection_number=collection_number,
@@ -1605,7 +1613,7 @@ async def create_card(
             "is_dark": is_dark is True,
             "is_light": is_light is True,
             "card_owner_id": card_owner_id,
-            "energy_types": parsed_form.energy_type_ids,
+            "energy_types": parsed_form.energy_types,
             "hp": hp,
             "level": level,
             "stage": clean_optional_form_text(stage),
@@ -1624,6 +1632,7 @@ async def create_card(
     else:
         card_values.update({
             "is_special": is_special is True,
+            "is_acespec": is_acespec is True,
             "energies_provided": parsed_form.energies_provided,
         })
     new_card = CARD_TYPE_CLASSES[selected_card_type](name=name, **card_values)
@@ -1670,6 +1679,8 @@ async def edit_card_page(
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
             "card_types": CARD_TYPES,
             "card_rarities": CARD_RARITIES,
+            "card_artists": CARD_ARTISTS,
+            "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "pokemon_names": POKEMON_NAME_OPTIONS,
         }
     )
@@ -1716,13 +1727,14 @@ async def edit_card(
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
-    energy_types: Optional[str] = Form(None),
+    energy_type_1: Optional[str] = Form(None),
+    energy_type_2: Optional[str] = Form(None),
     extra_text_name: Optional[str] = Form(None, max_length=100),
     rarity: Optional[str] = Form(None, max_length=50),
     hp: Optional[str] = Form(None),
     level: Optional[str] = Form(None),
     group_id: Optional[str] = Form(None),
-    variant: Optional[str] = Form(None),
+    holo_pattern: Optional[str] = Form(None),
     collection_name: Optional[str] = Form(None),
     number: Optional[str] = Form(None),
     number_in_set: Optional[str] = Form(None),
@@ -1762,8 +1774,10 @@ async def edit_card(
         hp=hp,
         level=level,
         energies_provided=energies_provided,
-        energy_types=energy_types,
+        energy_type_1=energy_type_1,
+        energy_type_2=energy_type_2,
         condition=condition,
+        allow_rainbow=target_card_type == "energy",
     )
     card_owner_id = parsed_form.card_owner_id
     hp = parsed_form.hp
@@ -1792,7 +1806,7 @@ async def edit_card(
         artist=artist,
         stamp=stamp,
         holo_type=holo_type,
-        variant=variant,
+        holo_pattern=holo_pattern,
         number_in_set=number_in_set,
         number=number,
         collection_number=collection_number,
@@ -1821,7 +1835,7 @@ async def edit_card(
         ):
             setattr(card, field_name, flag_value is True)
         card.card_owner_id = card_owner_id
-        card.energy_types = parsed_form.energy_type_ids
+        card.energy_types = parsed_form.energy_types
         card.hp = hp
         card.level = level
         card.stage = clean_optional_form_text(stage)
@@ -1841,6 +1855,7 @@ async def edit_card(
             setattr(card, field_name, flag_value is True)
     elif is_energy_card:
         card.is_special = is_special is True
+        card.is_acespec = is_acespec is True
         card.energies_provided = parsed_form.energies_provided
 
     if is_pokemon_card and isinstance(extra_data, str) and extra_data:
@@ -1880,7 +1895,7 @@ async def edit_card(
             "display_name": card.display_name,
             "language": card.language,
             "energy_type": card.energy_type,
-            "variant": card.variant,
+            "holo_pattern": card.holo_pattern,
             "number": card.number,
             "collection_number": card.collection_number,
             "condition": card.condition,
@@ -1918,7 +1933,7 @@ async def edit_card(
                 "is_dark": is_dark is True,
                 "is_light": is_light is True,
                 "card_owner_id": card_owner_id,
-                "energy_types": parsed_form.energy_type_ids,
+                "energy_types": parsed_form.energy_types,
                 "hp": hp,
                 "level": level,
                 "stage": clean_optional_form_text(stage),
@@ -1937,6 +1952,7 @@ async def edit_card(
         else:
             replacement_values.update({
                 "is_special": is_special is True,
+                "is_acespec": is_acespec is True,
                 "energies_provided": parsed_form.energies_provided,
             })
 
@@ -1962,12 +1978,13 @@ async def edit_card(
             "display_name": card.display_name,
             "language": card.language,
             "energy_type": card.energy_type,
+            "energy_types": card.energy_types,
             "holo_type": card.holo_type,
             "color": card.color,
             "body_text": card.body_text,
             "extra_name_text": card.extra_name_text,
             "flavor_text": card.flavor_text,
-            "variant": card.variant,
+            "holo_pattern": card.holo_pattern,
             "collection_name": card.card_set.name if card.card_set else None,
             "set_code": (
                 card.card_set.ptcgo_code or card.card_set.code
@@ -2037,6 +2054,7 @@ async def card_detail_page(
             "request": request,
             "user": current_user,
             "card": card,
+            "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "has_image": bool(
                 card.picture_path
                 and os.path.exists(f"static/{card.picture_path}")

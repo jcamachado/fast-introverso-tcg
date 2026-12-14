@@ -50,51 +50,26 @@
             <div id="tcgdex-results" class="list-group mt-2"></div>
         </section>
 
-        <div class="mb-3">
-            <label class="form-label" for="card-type">Card type</label>
-            <select id="card-type" name="card_type" class="form-select" required>
-                {% for card_type in card_types %}
-                <option value="{{ card_type.code }}" {% if card_type.code == 'pokemon' %}selected{% endif %}>
-                    {{ card_type.name }}
-                </option>
-                {% endfor %}
-            </select>
-        </div>
+        {% set card_type_value = 'pokemon' %}
+        {% set card_type_required = true %}
+        {% set selected_group_id = selected_group.id if selected_group else '' %}
+        {% set show_group_help = not groups %}
+        {% include "_card_type_group_fields.html" %}
 
         {% set show_display_name_help = true %}
         {% include "_card_name_fields.html" %}
 
-        {% set selected_group_id = selected_group.id if selected_group else '' %}
-        {% set show_group_help = not groups %}
         {% include "_card_small_fields.html" %}
 
         {% include "_card_set_fields.html" %}
 
-        {% include "_card_condition_fields.html" %}
+        {% include "_card_combat_fields.html" %}
+
+        {% include "_card_holo_fields.html" %}
 
         <section class="mb-4 p-3 border rounded" aria-labelledby="card-metadata-heading">
             <h2 id="card-metadata-heading" class="h5">Shared card details</h2>
             <div class="row g-3">
-                <div class="col-md-6">
-                    <label class="form-label" for="artist">Artist</label>
-                    <input id="artist" type="text" name="artist" class="form-control" maxlength="100">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="variant">Variant</label>
-                    <input id="variant" type="text" name="variant" class="form-control">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="stamp">Stamp</label>
-                    <input id="stamp" type="text" name="stamp" class="form-control" maxlength="50">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon,energy">
-                    <label class="form-label" for="energy-type">Energy type</label>
-                    <input id="energy-type" type="text" name="energy_type" class="form-control" maxlength="30">
-                </div>
-                <div class="col-md-6">
-                    <label class="form-label" for="color">Color</label>
-                    <input id="color" type="text" name="color" class="form-control" maxlength="30">
-                </div>
                 <div class="col-12" data-card-fields="pokemon">
                     <div class="card-editor-checkboxes">
                         {% set checkbox_fields = [
@@ -118,9 +93,13 @@
                 </div>
                 <div class="col-12" data-card-fields="energy">
                     <div class="card-editor-checkboxes">
-                        {% set checkbox_fields = [('is_special', 'Special energy')] %}
+                        {% set checkbox_fields = [('is_special', 'Special energy'), ('is_acespec', 'ACE SPEC')] %}
                         {% include "_card_checkbox_items.html" %}
                     </div>
+                </div>
+                <div class="col-md-6" data-card-fields="pokemon">
+                    <label class="form-label" for="card-owner-id">Pokémon Owner Id</label>
+                    <input id="card-owner-id" type="number" name="card_owner_id" class="form-control" min="1" step="1">
                 </div>
                 <div class="col-md-6">
                     <label class="form-label" for="body-text">Body text</label>
@@ -130,34 +109,19 @@
                     <label class="form-label" for="flavor-text">Flavor text</label>
                     <textarea id="flavor-text" name="flavor_text" class="form-control" rows="2"></textarea>
                 </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="card-owner-id">Card owner ID</label>
-                    <input id="card-owner-id" type="number" name="card_owner_id" class="form-control" min="1" step="1">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="energy-types">Energy type IDs</label>
-                    <input id="energy-types" type="text" name="energy_types" class="form-control" placeholder="e.g. 1, 2, 3">
-                    <div class="form-text">Enter unique IDs separated by commas.</div>
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="hp">HP</label>
-                    <input id="hp" type="number" name="hp" class="form-control" step="1">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="level">Level</label>
-                    <input id="level" type="number" name="level" class="form-control" step="1">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="pokemon-stage">Stage</label>
-                    <input id="pokemon-stage" type="text" name="stage" class="form-control" maxlength="30">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="evolves-from">Evolves from</label>
-                    <input id="evolves-from" type="text" name="evolves_from" class="form-control">
-                </div>
-                <div class="col-md-6" data-card-fields="pokemon">
-                    <label class="form-label" for="evolves-to">Evolves to</label>
-                    <input id="evolves-to" type="text" name="evolves_to" class="form-control">
+                <div class="col-12 card-editor-evolution-row" data-card-fields="pokemon">
+                    <div class="form-group">
+                        <label class="form-label" for="pokemon-stage">Stage</label>
+                        <input id="pokemon-stage" type="text" name="stage" class="form-control" maxlength="30">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="evolves-from">Evolves from</label>
+                        <input id="evolves-from" type="text" name="evolves_from" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="evolves-to">Evolves to</label>
+                        <input id="evolves-to" type="text" name="evolves_to" class="form-control">
+                    </div>
                 </div>
             </div>
         </section>
@@ -294,7 +258,7 @@
 
     function clearMatchedCard() {
         for (const field of [
-            "name", "variant", "collection_name", "set_code", "release_year",
+            "name", "holo_pattern", "collection_name", "set_code", "release_year",
             "total_number", "number_in_set",
             "extra_data", "body_text",
             "extra_name_text", "flavor_text"
@@ -312,8 +276,11 @@
             if (!response.ok) throw new Error(card.detail || "Could not load card details.");
 
             document.querySelector('[name="name"]').value = card.name;
+            document.querySelector('[name="name"]').dispatchEvent(
+                new Event("input", { bubbles: true })
+            );
             updatePokedexIdIndicator();
-            document.querySelector('[name="variant"]').value = card.variant;
+            document.querySelector('[name="holo_pattern"]').value = card.variant;
             document.querySelector('[name="collection_name"]').value = card.collection_name;
             document.querySelector('[name="set_code"]').value = card.set_code;
             document.querySelector('[name="collection_name"]').dispatchEvent(

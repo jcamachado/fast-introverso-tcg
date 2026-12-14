@@ -8,27 +8,17 @@
     <form class="card-editor-form" method="post" enctype="multipart/form-data">
         <div class="card-editor-edit-top">
             <div class="card-editor-primary-fields">
-                <div class="form-group">
-                    <label class="form-label" for="card-type">Card type</label>
-                    <select id="card-type" name="card_type" class="form-select">
-                        {% for card_type in card_types %}
-                        <option value="{{ card_type.code }}" {% if card.card_type == card_type.code %}selected{% endif %}>
-                            {{ card_type.name }}
-                        </option>
-                        {% endfor %}
-                    </select>
-                    <div class="form-text">
-                        Changing the type creates a new card entry. Shared details are kept, but type-specific details may be lost.
-                    </div>
-                </div>
                 {% set label_suffix = ':' %}
+                {% set card_type_value = card.card_type %}
+                {% set show_type_change_help = true %}
+                {% set selected_group_id = card.group_id %}
+                {% include "_card_type_group_fields.html" %}
                 {% set card_name_value = card.name %}
                 {% set display_name_value = card.display_name or '' %}
                 {% set extra_name_text_value = card.extra_name_text or '' %}
                 {% include "_card_name_fields.html" %}
                 {% set value_value = card.value or 0 %}
                 {% set quantity_value = card.quantity %}
-                {% set selected_group_id = card.group_id %}
                 {% set rarity_value = card.rarity or '' %}
                 {% include "_card_small_fields.html" %}
                 {% set set_name_value = card.card_set.name if card.card_set else '' %}
@@ -36,15 +26,19 @@
                 {% set set_total_value = card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' %}
                 {% set set_language_value = card.language or '' %}
                 {% set release_year_value = card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set else '') %}
-                {% include "_card_set_fields.html" %}
-                {% set condition_value = card.condition or '' %}
-                {% set holo_type_value = card.holo_type or '' %}
                 {% set number_in_set_value = card.number_in_set or '' %}
-                {% include "_card_condition_fields.html" %}
-                <div class="form-group">
-                    <label for="variant">Variant:</label>
-                    <input id="variant" type="text" name="variant" value="{{ card.variant or '' }}">
-                </div>
+                {% set condition_value = card.condition or '' %}
+                {% set artist_value = card.artist or '' %}
+                {% include "_card_set_fields.html" %}
+                {% set hp_value = card.hp if card.hp is not none else '' %}
+                {% set level_value = card.level if card.level is not none else '' %}
+                {% set energy_type_1_value = card.energy_types[0] if card.energy_types else '' %}
+                {% set energy_type_2_value = card.energy_types[1] if card.energy_types and card.energy_types|length > 1 else '' %}
+                {% include "_card_combat_fields.html" %}
+                {% set holo_type_value = card.holo_type or '' %}
+                {% set holo_pattern_value = card.holo_pattern or '' %}
+                {% set stamp_value = card.stamp or '' %}
+                {% include "_card_holo_fields.html" %}
             </div>
             <div class="form-group card-editor-media">
                 <label for="picture">Card image:</label>
@@ -55,20 +49,51 @@
                         alt="Current card image"
                     >
                     <p class="form-text">Upload a new image to replace it.</p>
+                {% else %}
+                    <p class="form-text">No image yet.</p>
+                {% endif %}
+                <div class="card-editor-media-actions">
+                    {% if card.picture_path %}
                     <a
                         href="/cards/crop_card?card_id={{ card.id }}"
-                        class="btn btn-sm btn-outline-primary mb-2"
+                        class="btn btn-sm btn-outline-primary"
                     >
                         <i class="bi bi-crop me-1"></i>
                         Crop Image
                     </a>
-                {% else %}
-                    <p class="form-text">No image yet.</p>
-                {% endif %}
-                <input id="picture" type="file" name="picture" class="form-control" accept="image/*">
+                    {% endif %}
+                    <input id="picture" type="file" name="picture" class="form-control" accept="image/*">
+                </div>
+                <div class="card-editor-media-checkboxes">
+                    <div class="card-editor-checkboxes mb-3" data-card-fields="pokemon">
+                        {% set checkbox_fields = [
+                            ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
+                            ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
+                            ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
+                            ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
+                            ('is_dark', 'Dark'), ('is_light', 'Light')
+                        ] %}
+                        {% include "_card_checkbox_items.html" %}
+                    </div>
+                    <div class="card-editor-checkboxes mb-3" data-card-fields="trainer">
+                        {% set checkbox_fields = [
+                            ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
+                            ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
+                        ] %}
+                        {% include "_card_checkbox_items.html" %}
+                    </div>
+                    <div class="card-editor-checkboxes mb-3" data-card-fields="energy">
+                        {% set checkbox_fields = [('is_special', 'Special energy'), ('is_acespec', 'ACE SPEC')] %}
+                        {% include "_card_checkbox_items.html" %}
+                    </div>
+                    <div class="form-group mb-3" data-card-fields="pokemon">
+                        <label for="card-owner-id">Pokémon Owner Id:</label>
+                        <input id="card-owner-id" type="number" name="card_owner_id" min="1" step="1" value="{{ card.card_owner_id if card.card_owner_id is not none else '' }}">
+                    </div>
+                </div>
             </div>
         </div>
-        <section class="card-editor-section" data-card-fields="pokemon">
+        <section class="card-editor-section card-editor-evolution-row" data-card-fields="pokemon">
         <div class="form-group mb-3">
             <label for="pokemon-stage">Stage:</label>
             <input id="pokemon-stage" type="text" name="stage" value="{{ card.stage or '' }}">
@@ -82,75 +107,17 @@
             <input id="evolves-to" type="text" name="evolves_to" value="{{ card.evolves_to or '' }}">
         </div>
         </section>
-        <div class="form-group mb-3">
-            <label for="artist">Artist:</label>
-            <input id="artist" type="text" name="artist" maxlength="100" value="{{ card.artist or '' }}">
-        </div>
-        <div class="form-group mb-3" data-card-fields="pokemon,energy">
-            <label for="energy-type">Energy type:</label>
-            <input id="energy-type" type="text" name="energy_type" maxlength="30" value="{{ card.energy_type or '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="color">Color:</label>
-            <input id="color" type="text" name="color" maxlength="30" value="{{ card.color or '' }}">
-        </div>
-        <div class="card-editor-checkboxes mb-3" data-card-fields="pokemon">
-            {% set checkbox_fields = [
-                ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
-                ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
-                ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
-                ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
-                ('is_dark', 'Dark'), ('is_light', 'Light')
-            ] %}
-            {% include "_card_checkbox_items.html" %}
-        </div>
-        <div class="card-editor-checkboxes mb-3" data-card-fields="trainer">
-            {% set checkbox_fields = [
-                ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
-                ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
-            ] %}
-            {% include "_card_checkbox_items.html" %}
-        </div>
-        <div class="card-editor-checkboxes mb-3" data-card-fields="energy">
-            {% set checkbox_fields = [('is_special', 'Special energy')] %}
-            {% include "_card_checkbox_items.html" %}
-        </div>
-        <div class="form-group mb-3">
-            <label for="body-text">Body text:</label>
-            <textarea id="body-text" name="body_text" class="form-control" rows="3">{{ card.body_text or '' }}</textarea>
-        </div>
-        <div class="form-group mb-3">
-            <label for="flavor-text">Flavor text:</label>
-            <textarea id="flavor-text" name="flavor_text" class="form-control" rows="2">{{ card.flavor_text or '' }}</textarea>
-        </div>
-        <div class="form-group mb-3">
-            <label for="stamp">Stamp:</label>
-            <input id="stamp" type="text" name="stamp" maxlength="50" value="{{ card.stamp or '' }}">
+        <div class="card-editor-text-row">
+            <div class="form-group mb-3">
+                <label for="body-text">Body text:</label>
+                <textarea id="body-text" name="body_text" class="form-control" rows="3">{{ card.body_text or '' }}</textarea>
+            </div>
+            <div class="form-group mb-3">
+                <label for="flavor-text">Flavor text:</label>
+                <textarea id="flavor-text" name="flavor_text" class="form-control" rows="2">{{ card.flavor_text or '' }}</textarea>
+            </div>
         </div>
         <section class="card-editor-section" data-card-fields="pokemon">
-        <div class="form-group mb-3">
-            <label for="card-owner-id">Card owner ID:</label>
-            <input id="card-owner-id" type="number" name="card_owner_id" min="1" step="1" value="{{ card.card_owner_id if card.card_owner_id is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="energy-types">Energy type IDs:</label>
-            <input
-                id="energy-types"
-                type="text"
-                name="energy_types"
-                value="{{ card.energy_types|join(', ') if card.energy_types else '' }}"
-                placeholder="e.g. 1, 2, 3"
-            >
-            <div class="form-text">Enter unique IDs separated by commas.</div>
-        </div>
-        <div class="form-group mb-3">
-            <label for="hp">HP:</label>
-            <input id="hp" type="number" name="hp" step="1" value="{{ card.hp if card.hp is not none else '' }}">
-        </div>
-        <div class="form-group mb-3">
-            <label for="level">Level:</label>
-            <input id="level" type="number" name="level" step="1" value="{{ card.level if card.level is not none else '' }}">
-        </div>
         <div class="form-group mb-3">
             <label for="extra-data">Legacy extra data (JSON):</label>
             <textarea id="extra-data" name="extra_data" class="form-control" rows="3">{{ card.extra_data|tojson if card.extra_data else '' }}</textarea>

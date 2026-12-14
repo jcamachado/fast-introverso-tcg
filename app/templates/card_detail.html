@@ -49,8 +49,15 @@
                 <dd class="col-sm-8">{{ card.stamp or 'N/A' }}</dd>
                 <dt class="col-sm-4">Holo type</dt>
                 <dd class="col-sm-8">{{ card.holo_type or 'N/A' }}</dd>
-                <dt class="col-sm-4">Energy type</dt>
-                <dd class="col-sm-8">{{ card.energy_type or 'N/A' }}</dd>
+                <dt class="col-sm-4">Energy types</dt>
+                <dd class="col-sm-8">
+                    {% if card.energy_types %}
+                    {% set energy_type_values = card.energy_types %}
+                    {% include "_energy_type_icons.html" %}
+                    <span>{{ card.energy_types|join(', ') }}</span>
+                    {% elif card.energy_type %}{{ card.energy_type }}
+                    {% else %}N/A{% endif %}
+                </dd>
                 <dt class="col-sm-4">Color</dt>
                 <dd class="col-sm-8">{{ card.color or 'N/A' }}</dd>
                 <dt class="col-sm-4">Body text</dt>
@@ -60,10 +67,8 @@
                 <dt class="col-sm-4">Flavor text</dt>
                 <dd class="col-sm-8">{{ card.flavor_text or 'N/A' }}</dd>
                 {% if card.card_type == 'pokemon' %}
-                <dt class="col-sm-4">Card owner ID</dt>
+                <dt class="col-sm-4">Pokémon Owner Id</dt>
                 <dd class="col-sm-8">{{ card.card_owner_id if card.card_owner_id is not none else 'N/A' }}</dd>
-                <dt class="col-sm-4">Energy type IDs</dt>
-                <dd class="col-sm-8">{{ card.energy_types|join(', ') if card.energy_types else 'N/A' }}</dd>
                 {% endif %}
                 <dt class="col-sm-4">Color value</dt>
                 <dd class="col-sm-8">
@@ -111,11 +116,13 @@
                 {% elif card.card_type == 'energy' %}
                 <dt class="col-sm-4">Special energy</dt>
                 <dd class="col-sm-8">{{ 'Yes' if card.is_special else 'No' }}</dd>
+                <dt class="col-sm-4">ACE SPEC</dt>
+                <dd class="col-sm-8">{{ 'Yes' if card.is_acespec else 'No' }}</dd>
                 <dt class="col-sm-4">Energies provided</dt>
                 <dd class="col-sm-8">{{ card.energies_provided if card.energies_provided is not none else 'N/A' }}</dd>
                 {% endif %}
-                <dt class="col-sm-4">Variant</dt>
-                <dd class="col-sm-8">{{ card.variant or 'N/A' }}</dd>
+                <dt class="col-sm-4">Holo pattern</dt>
+                <dd class="col-sm-8">{{ card.holo_pattern or 'N/A' }}</dd>
                 <dt class="col-sm-4">Set</dt>
                 <dd class="col-sm-8">{{ card.card_set.name if card.card_set else 'N/A' }}</dd>
                 <dt class="col-sm-4">Number</dt>

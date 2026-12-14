@@ -16,7 +16,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship, synonym, validates
 from sqlalchemy.sql import func
 from app.database import Base
-from app.card_metadata import validate_energy_type_ids
+from app.card_metadata import validate_energy_types
 
 class User(Base):
     __tablename__ = "users"
@@ -169,7 +169,9 @@ class Card(Base):
     display_name = Column(String(100), nullable=True)
     language = Column(String(30), nullable=True)
     energy_type = Column(String(30), nullable=True)
-    variant = Column(String(50), nullable=True)
+    energy_types = Column(JSON, nullable=True)
+    holo_pattern = Column(String(50), nullable=True)
+    variant = synonym("holo_pattern")
     number = Column(String(20), nullable=True)
     number_in_set = synonym("number")
     collection_number = Column(String(20), nullable=True)
@@ -188,6 +190,7 @@ class Card(Base):
     picture_path = Column(String(255), nullable=True)
     quantity = Column(Integer, default=1)
     value = Column(Float, default=0.0)
+    is_acespec = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -221,6 +224,11 @@ class Card(Base):
         "with_polymorphic": "*",
     }
 
+    @validates("energy_types")
+    def validate_card_energy_types(self, _key, value):
+        del _key
+        return validate_energy_types(value)
+
 
 class PokemonCard(Card):
     is_ex = Column(Boolean, nullable=False, default=False, server_default=false())
@@ -237,7 +245,6 @@ class PokemonCard(Card):
     is_dark = Column(Boolean, nullable=False, default=False, server_default=false())
     is_light = Column(Boolean, nullable=False, default=False, server_default=false())
     card_owner_id = Column(Integer, nullable=True)
-    energy_types = Column(JSON, nullable=True)
     hp = Column(Integer, nullable=True)
     level = Column(Integer, nullable=True)
     stage = Column(String(30), nullable=True)
@@ -247,14 +254,8 @@ class PokemonCard(Card):
 
     __mapper_args__ = {"polymorphic_identity": "pokemon"}
 
-    @validates("energy_types")
-    def validate_energy_types(self, _key, value):
-        del _key
-        return validate_energy_type_ids(value)
-
 
 class TrainerCard(Card):
-    is_acespec = Column(Boolean, nullable=False, default=False, server_default=false())
     is_supporter = Column(Boolean, nullable=False, default=False, server_default=false())
     is_tool = Column(Boolean, nullable=False, default=False, server_default=false())
     is_stadium = Column(Boolean, nullable=False, default=False, server_default=false())

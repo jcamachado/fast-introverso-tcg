@@ -827,6 +827,7 @@
             data-card-original-name="{{ card.name }}"
             data-card-language="{{ card.language or '' }}"
             data-card-holo-type="{{ card.holo_type or '' }}"
+            data-card-energy-types="{{ (card.energy_types or [])|join(',') }}"
             data-card-collection="{{ card.card_set.name if card.card_set else '' }}"
             data-card-number="{{ card.number or '' }}"
             data-card-set-total="{{ card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' }}"
@@ -913,6 +914,16 @@
             </div>
             <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
             <p><strong>Number:</strong> <span data-card-field="number">{% if card.number and card.card_set and card.card_set.display_card_total is not none %}{{ card.number }}/{{ card.card_set.display_card_total }}{% else %}{{ card.number or 'N/A' }}{% endif %}</span></p>
+            <p
+                data-card-energy-row
+                {% if not card.energy_types %}hidden{% endif %}
+            >
+                <strong>Energy:</strong>
+                <span data-card-energy-types>
+                    {% set energy_type_values = card.energy_types or [] %}
+                    {% include "_energy_type_icons.html" %}
+                </span>
+            </p>
             <div class="mb-2">
                 <strong>Quantity:</strong>
                 <div class="card-quantity-controls mt-1">

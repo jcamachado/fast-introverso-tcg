@@ -2,8 +2,7 @@
 /AGENTS.md
 /app/data/sets/en.json
 /static/uploads/
-/static/flags/
-
+/static/template-imgs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

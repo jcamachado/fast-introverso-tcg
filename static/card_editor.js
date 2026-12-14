@@ -236,9 +236,96 @@
         applyValue(input.value);
     }
 
+    function initializeEnergyPickers(root) {
+        for (const picker of root.querySelectorAll("[data-energy-picker]")) {
+            const input = picker.querySelector('input[type="hidden"]');
+            const toggle = picker.querySelector(".energy-picker-toggle");
+            const menu = picker.querySelector(".energy-picker-menu");
+            const toggleIcons = toggle?.querySelector(".energy-picker-toggle-icons");
+            const toggleText = toggle?.querySelector(".energy-picker-toggle-text");
+            const options = Array.from(picker.querySelectorAll(".energy-picker-option"));
+            if (!input || !toggle || !menu) continue;
+
+            function applyValue(value) {
+                input.value = value || "";
+                const selected = options.find(
+                    (option) => option.dataset.value === input.value
+                );
+                if (toggleIcons) {
+                    toggleIcons.replaceChildren();
+                    if (selected) {
+                        for (const image of selected.querySelectorAll("img")) {
+                            toggleIcons.append(image.cloneNode());
+                        }
+                    }
+                }
+                if (toggleText) {
+                    toggleText.textContent = selected?.dataset.label || "None";
+                }
+                for (const option of options) {
+                    const isSelected = option === selected;
+                    option.classList.toggle("is-selected", isSelected);
+                    option.setAttribute("aria-selected", String(isSelected));
+                }
+                toggle.title = selected?.dataset.label || "None";
+            }
+
+            function closeMenu() {
+                menu.hidden = true;
+                toggle.setAttribute("aria-expanded", "false");
+            }
+
+            function openMenu() {
+                menu.hidden = false;
+                toggle.setAttribute("aria-expanded", "true");
+                const rect = toggle.getBoundingClientRect();
+                menu.classList.toggle(
+                    "opens-up",
+                    window.innerHeight - rect.bottom < 280 && rect.top > 280
+                );
+            }
+
+            toggle.addEventListener("click", () => {
+                if (menu.hidden) {
+                    openMenu();
+                } else {
+                    closeMenu();
+                }
+            });
+
+            for (const option of options) {
+                option.addEventListener("click", () => {
+                    if (option.getAttribute("aria-disabled") === "true") return;
+                    applyValue(option.dataset.value || "");
+                    closeMenu();
+                    toggle.focus();
+                });
+            }
+
+            picker.addEventListener("keydown", (event) => {
+                if (event.key !== "Escape") return;
+                closeMenu();
+                toggle.focus();
+            });
+
+            const handleDocumentClick = (event) => {
+                if (!picker.isConnected) {
+                    document.removeEventListener("click", handleDocumentClick);
+                    return;
+                }
+                if (!picker.contains(event.target)) closeMenu();
+            };
+            document.addEventListener("click", handleDocumentClick);
+
+            picker.energyPickerRefresh = applyValue;
+            applyValue(input.value);
+        }
+    }
+
     function initializeCardEditor(root) {
         initializeLanguagePicker(root);
         initializeSetAutocomplete(root);
+        initializeEnergyPickers(root);
 
         const cardTypeSelect = root.querySelector("#card-type");
         if (!cardTypeSelect) return;
@@ -252,6 +339,31 @@
             id: option.dataset.pokedexId,
             name: normalizePokemonName(option.value)
         }));
+
+        const displayNameInput = root.querySelector("#display-name");
+        let displayNameManuallyEdited = Boolean(
+            displayNameInput
+            && displayNameInput.value
+            && displayNameInput.value !== pokemonNameInput?.value
+        );
+
+        function syncDisplayNameFromCardName() {
+            if (!pokemonNameInput || !displayNameInput) return;
+            if (displayNameManuallyEdited) return;
+            displayNameInput.value = pokemonNameInput.value;
+        }
+
+        if (displayNameInput) {
+            displayNameInput.addEventListener("input", () => {
+                displayNameManuallyEdited = Boolean(
+                    displayNameInput.value
+                    && displayNameInput.value !== pokemonNameInput?.value
+                );
+                if (!displayNameInput.value) {
+                    syncDisplayNameFromCardName();
+                }
+            });
+        }
 
         function updatePokedexIdIndicator() {
             if (!pokedexIdIndicator) return;
@@ -283,13 +395,40 @@
                     pokemonNameInput.removeAttribute("list");
                 }
             }
+            for (const picker of root.querySelectorAll("[data-energy-picker]")) {
+                const rainbowAllowed = cardTypeSelect.value === "energy";
+                for (const option of picker.querySelectorAll("[data-energy-only]")) {
+                    option.hidden = !rainbowAllowed;
+                    option.classList.toggle("is-disabled", !rainbowAllowed);
+                    option.setAttribute("aria-disabled", String(!rainbowAllowed));
+                }
+                const input = picker.querySelector('input[type="hidden"]');
+                if (!rainbowAllowed && input?.value === "Rainbow") {
+                    picker.energyPickerRefresh?.("");
+                }
+            }
             updatePokedexIdIndicator();
         }
+
+        const holoTypeSelect = root.querySelector("#holo-type");
+        const holoPatternInput = root.querySelector("#holo-pattern");
+
+        function updateHoloPatternState() {
+            if (!holoPatternInput) return;
+            holoPatternInput.disabled = !holoTypeSelect?.value;
+        }
+
+        if (holoTypeSelect) {
+            holoTypeSelect.addEventListener("change", updateHoloPatternState);
+        }
+        updateHoloPatternState();
 
         cardTypeSelect.addEventListener("change", updateCardTypeFields);
         if (pokemonNameInput) {
             pokemonNameInput.addEventListener("input", updatePokedexIdIndicator);
             pokemonNameInput.addEventListener("change", updatePokedexIdIndicator);
+            pokemonNameInput.addEventListener("input", syncDisplayNameFromCardName);
+            pokemonNameInput.addEventListener("change", syncDisplayNameFromCardName);
         }
         updateCardTypeFields();
     }

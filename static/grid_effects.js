@@ -570,9 +570,46 @@ function drawGridCardDetails(context, card, x, y, layout) {
     const maxWidth = plaqueWidth - Math.max(10, Math.round(plaqueStyle.textInset * 2 * scale));
     let textY = y + layout.cardImageHeight
         + Math.max(14, Math.round(plaqueStyle.textTopInset * scale));
-    details.forEach((detail) => {
+
+    const energyIconGroups = (card.energyIcons || []).filter(
+        (images) => images && images.length
+    );
+    const iconGap = Math.max(2, Math.round(3 * scale));
+    const iconSizes = energyIconGroups.flatMap((images) =>
+        images.map((image) => {
+            const { width, height } = getGridImageDimensions(image);
+            const sourceSize = Math.max(width, height) || 25;
+            return Math.round((sourceSize === 20 ? 20 : 25) * scale);
+        })
+    );
+    const iconsWidth = iconSizes.length
+        ? iconSizes.reduce((total, size) => total + size, 0)
+            + iconGap * (iconSizes.length - 1)
+        : 0;
+    if (iconsWidth) {
+        const iconY = y + layout.cardImageHeight
+            + Math.max(3, Math.round(plaqueStyle.topInset * scale))
+            + Math.max(4, Math.round(6 * scale));
+        let iconX = plaqueX + plaqueWidth
+            - Math.max(10, Math.round(plaqueStyle.textInset * 2 * scale))
+            - iconsWidth;
+        for (const images of energyIconGroups) {
+            for (const image of images) {
+                const { width, height } = getGridImageDimensions(image);
+                const sourceSize = Math.max(width, height) || 25;
+                const size = Math.round((sourceSize === 20 ? 20 : 25) * scale);
+                context.drawImage(image, iconX, iconY, size, size);
+                iconX += size + iconGap;
+            }
+        }
+    }
+
+    details.forEach((detail, index) => {
         context.font = `${detail.bold ? "bold " : ""}${detail.fontSize}px Arial, Helvetica, sans-serif`;
-        const fittedText = fitGridText(context, detail.text, maxWidth);
+        const detailMaxWidth = index === 0 && iconsWidth
+            ? Math.max(1, maxWidth - iconsWidth - iconGap)
+            : maxWidth;
+        const fittedText = fitGridText(context, detail.text, detailMaxWidth);
         if (detail.outlined) {
             context.lineJoin = "round";
             context.lineWidth = Math.max(2, Math.round(3 * scale));

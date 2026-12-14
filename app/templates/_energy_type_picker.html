@@ -1,0 +1,70 @@
+<div class="energy-picker" data-energy-picker>
+    <input
+        type="hidden"
+        name="{{ energy_field_name }}"
+        id="{{ energy_field_id }}"
+        value="{{ energy_selected_value|default('', true) }}"
+    >
+    <button
+        type="button"
+        class="energy-picker-toggle"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        aria-label="Select energy type"
+    >
+        <span class="energy-picker-toggle-icons" aria-hidden="true"></span>
+        <span class="energy-picker-toggle-text">None</span>
+        <i class="bi bi-chevron-down energy-picker-chevron" aria-hidden="true"></i>
+    </button>
+    <div class="energy-picker-menu" role="listbox" aria-label="Energy types" hidden>
+        <button
+            type="button"
+            class="energy-picker-option"
+            role="option"
+            data-value=""
+            data-label="None"
+            aria-selected="false"
+        >
+            <span class="energy-picker-option-icon-spacer" aria-hidden="true"></span>
+            <span>None</span>
+        </button>
+        {% for energy_type in pokemon_energy_types %}
+        <button
+            type="button"
+            class="energy-picker-option"
+            role="option"
+            data-value="{{ energy_type }}"
+            data-label="{{ energy_type }} Energy"
+            aria-selected="false"
+        >
+            <img
+                class="energy-type-icon"
+                src="/static/template-imgs/energy-imgs/25px/{{ energy_type|lower }}.png"
+                alt=""
+            >
+            <span>{{ energy_type }} Energy</span>
+        </button>
+        {% endfor %}
+        <button
+            type="button"
+            class="energy-picker-option"
+            role="option"
+            data-value="Rainbow"
+            data-label="Rainbow Energy"
+            data-energy-only
+            aria-selected="false"
+        >
+            <img
+                class="energy-type-icon energy-type-icon-rainbow"
+                src="/static/template-imgs/energy-imgs/20px/rainbow1.png"
+                alt=""
+            >
+            <img
+                class="energy-type-icon energy-type-icon-rainbow"
+                src="/static/template-imgs/energy-imgs/20px/rainbow2.png"
+                alt=""
+            >
+            <span>Rainbow Energy</span>
+        </button>
+    </div>
+</div>

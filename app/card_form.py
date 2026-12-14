@@ -16,7 +16,7 @@ class ParsedCardForm:
     hp: Optional[int]
     level: Optional[int]
     energies_provided: Optional[int]
-    energy_type_ids: Optional[list[int]]
+    energy_types: Optional[list[str]]
     condition: Optional[str]
 
 
@@ -110,12 +110,15 @@ def parse_card_form_values(
     hp: object,
     level: object,
     energies_provided: object,
-    energy_types: object,
+    energy_type_1: object,
+    energy_type_2: object,
     condition: object,
+    allow_rainbow: bool = False,
 ) -> ParsedCardForm:
     try:
-        energy_type_ids = parse_energy_types(
-            energy_types if isinstance(energy_types, str) else None
+        energy_types = parse_energy_types(
+            [energy_type_1, energy_type_2],
+            allow_rainbow=allow_rainbow,
         )
         normalized_condition = parse_card_condition(
             condition if isinstance(condition, str) else None
@@ -135,7 +138,7 @@ def parse_card_form_values(
         hp=parse_optional_form_int(hp, "HP"),
         level=parse_optional_form_int(level, "Level"),
         energies_provided=parse_energies_provided(energies_provided),
-        energy_type_ids=energy_type_ids,
+        energy_types=energy_types,
         condition=normalized_condition,
     )
 
@@ -154,7 +157,7 @@ def build_shared_card_fields(
     artist: object,
     stamp: object,
     holo_type: object,
-    variant: object,
+    holo_pattern: object,
     number_in_set: object,
     number: object,
     collection_number: object,
@@ -180,7 +183,11 @@ def build_shared_card_fields(
         "rarity": parsed.rarity,
         "release_year": parsed.release_year,
         "card_set": card_set,
-        "variant": clean_optional_form_text(variant),
+        "holo_pattern": (
+            clean_optional_form_text(holo_pattern)
+            if clean_optional_form_text(holo_type)
+            else None
+        ),
         "number": clean_optional_form_text(number_in_set)
         or clean_optional_form_text(number),
         "quantity": quantity,

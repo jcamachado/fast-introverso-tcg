@@ -36,25 +36,25 @@ let gridDownloadDots = 0;
 let gridDownloadTimer = null;
 let cardEditorRequestId = 0;
 const cardLanguageFlagPaths = {
-    "pt-br": "/static/flags/pt-br.png",
-    portuguese: "/static/flags/pt-br.png",
-    "português (brasil)": "/static/flags/pt-br.png",
-    en: "/static/flags/en-us.png",
-    "en-us": "/static/flags/en-us.png",
-    english: "/static/flags/en-us.png",
-    ja: "/static/flags/jp.png",
-    jp: "/static/flags/jp.png",
-    japanese: "/static/flags/jp.png",
-    "日本語": "/static/flags/jp.png",
-    fr: "/static/flags/fr.png",
-    french: "/static/flags/fr.png",
-    "français": "/static/flags/fr.png",
-    de: "/static/flags/de.png",
-    german: "/static/flags/de.png",
-    deutsch: "/static/flags/de.png",
-    it: "/static/flags/it.png",
-    italian: "/static/flags/it.png",
-    italiano: "/static/flags/it.png"
+    "pt-br": "/static/template-imgs/flags/pt-br.png",
+    portuguese: "/static/template-imgs/flags/pt-br.png",
+    "português (brasil)": "/static/template-imgs/flags/pt-br.png",
+    en: "/static/template-imgs/flags/en-us.png",
+    "en-us": "/static/template-imgs/flags/en-us.png",
+    english: "/static/template-imgs/flags/en-us.png",
+    ja: "/static/template-imgs/flags/jp.png",
+    jp: "/static/template-imgs/flags/jp.png",
+    japanese: "/static/template-imgs/flags/jp.png",
+    "日本語": "/static/template-imgs/flags/jp.png",
+    fr: "/static/template-imgs/flags/fr.png",
+    french: "/static/template-imgs/flags/fr.png",
+    "français": "/static/template-imgs/flags/fr.png",
+    de: "/static/template-imgs/flags/de.png",
+    german: "/static/template-imgs/flags/de.png",
+    deutsch: "/static/template-imgs/flags/de.png",
+    it: "/static/template-imgs/flags/it.png",
+    italian: "/static/template-imgs/flags/it.png",
+    italiano: "/static/template-imgs/flags/it.png"
 };
 const cardLanguageFlagEmojis = {
     es: "🇪🇸",
@@ -960,6 +960,7 @@ async function downloadSelectedGrid() {
 
     let avatar = null;
     let cardImages = [];
+    let energyIconImages = [];
     try {
         const cards = selected.map((element, index) => ({
             name: isPortugueseCardLanguage(element.dataset.cardLanguage)
@@ -973,6 +974,10 @@ async function downloadSelectedGrid() {
                 element.dataset.cardSetTotal
             ),
             holoType: element.dataset.cardHoloType || "",
+            energyTypes: (element.dataset.cardEnergyTypes || "")
+                .split(",")
+                .map((value) => value.trim())
+                .filter(Boolean),
             price: Number(element.dataset.cardValue),
             quantity: Number(element.dataset.cardQuantity),
             condition: element.dataset.cardCondition,
@@ -1010,6 +1015,25 @@ async function downloadSelectedGrid() {
         cardImages = await Promise.all(
             cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
         );
+        const energyIconsByType = {};
+        const gridEnergyTypes = [...new Set(
+            cards.flatMap((card) => card.energyTypes)
+        )];
+        for (const energyType of gridEnergyTypes) {
+            if (energyType === "Rainbow") {
+                const rainbowImages = await Promise.all([
+                    loadGridImage("/static/template-imgs/energy-imgs/20px/rainbow1.png"),
+                    loadGridImage("/static/template-imgs/energy-imgs/20px/rainbow2.png")
+                ]);
+                energyIconsByType[energyType] = rainbowImages.filter(Boolean);
+            } else if (KNOWN_ENERGY_TYPES.includes(energyType)) {
+                const image = await loadGridImage(
+                    `/static/template-imgs/energy-imgs/25px/${energyType.toLowerCase()}.png`
+                );
+                energyIconsByType[energyType] = image ? [image] : [];
+            }
+        }
+        energyIconImages = Object.values(energyIconsByType).flat();
         const sourceCellWidths = cardImages
             .filter(Boolean)
             .map((image) => getGridImageDimensions(image).width);
@@ -1039,6 +1063,9 @@ async function downloadSelectedGrid() {
                         displayName: card.displayName,
                         number: card.number,
                         holoType: card.holoType,
+                        energyIcons: card.energyTypes.map(
+                            (energyType) => energyIconsByType[energyType] || []
+                        ),
                         price: card.price,
                         image: cardImages[index],
                         quantity: card.quantity,
@@ -1073,6 +1100,7 @@ async function downloadSelectedGrid() {
     } finally {
         releaseGridImage(avatar);
         cardImages.forEach(releaseGridImage);
+        energyIconImages.forEach(releaseGridImage);
         stopGridDownloadAnimation();
         gridDownloadRunning = false;
         updateSelectionActions();
@@ -1132,6 +1160,34 @@ function findCardItem(cardId) {
     return Array.from(cardGrid.querySelectorAll(".card-item")).find(
         (card) => card.dataset.id === String(cardId)
     );
+}
+
+const KNOWN_ENERGY_TYPES = [
+    "Colorless", "Grass", "Fire", "Water", "Lightning",
+    "Psychic", "Fighting", "Darkness", "Metal", "Fairy"
+];
+
+function renderCardEnergyIcons(container, energyTypes) {
+    container.replaceChildren();
+    for (const energyType of energyTypes) {
+        if (energyType === "Rainbow") {
+            for (const iconPath of ["rainbow1.png", "rainbow2.png"]) {
+                const image = document.createElement("img");
+                image.className = "energy-type-icon energy-type-icon-rainbow";
+                image.src = `/static/template-imgs/energy-imgs/20px/${iconPath}`;
+                image.alt = "Rainbow Energy";
+                image.title = "Rainbow Energy";
+                container.append(image);
+            }
+        } else if (KNOWN_ENERGY_TYPES.includes(energyType)) {
+            const image = document.createElement("img");
+            image.className = "energy-type-icon";
+            image.src = `/static/template-imgs/energy-imgs/25px/${energyType.toLowerCase()}.png`;
+            image.alt = `${energyType} Energy`;
+            image.title = `${energyType} Energy`;
+            container.append(image);
+        }
+    }
 }
 
 function formatCardSetNumber(number, displayTotal) {
@@ -1201,6 +1257,13 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.dataset.cardOriginalName = updatedCard.name;
     cardElement.dataset.cardLanguage = updatedCard.language || "";
     cardElement.dataset.cardHoloType = updatedCard.holo_type || "";
+    const updatedEnergyTypes = (updatedCard.energy_types || [])
+        .filter((energyType) => typeof energyType === "string");
+    cardElement.dataset.cardEnergyTypes = updatedEnergyTypes.join(",");
+    const energyRow = cardElement.querySelector("[data-card-energy-row]");
+    if (energyRow) energyRow.hidden = !updatedEnergyTypes.length;
+    const energyIcons = cardElement.querySelector("[data-card-energy-types]");
+    if (energyIcons) renderCardEnergyIcons(energyIcons, updatedEnergyTypes);
     cardElement.dataset.cardCollection = updatedCard.collection_name || "";
     cardElement.dataset.cardNumber = updatedCard.number || "";
     cardElement.dataset.cardSetTotal = updatedCard.set_display_total ?? "";

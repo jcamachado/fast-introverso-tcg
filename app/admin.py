@@ -94,15 +94,15 @@ class UserAdmin(ModelAdmin):
 class CardAdmin(ModelAdmin):
     model = PokemonCard
     icon = "fa-id-card"
-    list_display = ["id", "name", "display_name", "language", "variant", "card_set", "quantity", "value", "owner", "created_at"]
+    list_display = ["id", "name", "display_name", "language", "holo_pattern", "card_set", "quantity", "value", "owner", "created_at"]
     list_display_links = ["id", "name"]
-    search_fields = ["name", "display_name", "language", "variant", "number", "collection_number"]
+    search_fields = ["name", "display_name", "language", "holo_pattern", "number", "collection_number"]
     list_filter = ["created_at", "owner_id"]
     list_per_page = 25
     ordering = ["-created_at", "name"]
     
     fields = [
-        "name", "variant", "card_set", "number", "collection_number",
+        "name", "holo_pattern", "card_set", "number", "collection_number",
         "display_name", "language",
         "energy_type", "color", "body_text", "extra_name_text", "flavor_text",
         "release_year", "condition", "artist", "is_ex", "is_big_ex",

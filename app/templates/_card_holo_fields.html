@@ -1,0 +1,50 @@
+<div class="card-editor-holo-row">
+    <div class="form-group">
+        <label for="holo-type">Holo type{{ label_suffix|default('', true) }}</label>
+        {% set holo_types = ("Foil", "Reverse Foil") %}
+        <select id="holo-type" name="holo_type" class="form-select">
+            <option value="">None</option>
+            {% if holo_type_value|default('', true) and holo_type_value not in holo_types %}
+            <option value="{{ holo_type_value }}" selected>{{ holo_type_value }}</option>
+            {% endif %}
+            {% for holo_type in holo_types %}
+            <option value="{{ holo_type }}" {% if holo_type_value|default('', true) == holo_type %}selected{% endif %}>
+                {{ holo_type }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="holo-pattern">Holo pattern{{ label_suffix|default('', true) }}</label>
+        <input
+            id="holo-pattern"
+            type="text"
+            name="holo_pattern"
+            maxlength="50"
+            value="{{ holo_pattern_value|default('', true) }}"
+        >
+    </div>
+    <div class="form-group">
+        <label for="stamp">Stamp{{ label_suffix|default('', true) }}</label>
+        {% set stamp_options = (
+            "Stamp", "Megaevolução", "25 anos", "Prize Pack",
+            "1a Edição", "30 anos", "Pikachu Day", "Ex Forças Ocultas",
+            "Rivais Predestinados", "BOOster"
+        ) %}
+        <select id="stamp" name="stamp" class="form-select">
+            <option value="">None</option>
+            {% if stamp_value|default('', true) and stamp_value not in stamp_options %}
+            <option value="{{ stamp_value }}" selected>{{ stamp_value }}</option>
+            {% endif %}
+            {% for stamp_option in stamp_options %}
+            {% if stamp_option == "1a Edição" %}
+            <option disabled>—</option>
+            {% endif %}
+            <option
+                value="{{ stamp_option }}"
+                {% if stamp_value|default('', true) == stamp_option %}selected{% endif %}
+            >{{ stamp_option }}</option>
+            {% endfor %}
+        </select>
+    </div>
+</div>

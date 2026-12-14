@@ -23,20 +23,30 @@ from app.models import PokemonCard
 
 
 class CardMetadataTests(unittest.TestCase):
-    def test_energy_type_ids_are_parsed_as_unique_positive_integers(self):
-        self.assertEqual(parse_energy_types("1, 2, 3"), [1, 2, 3])
-        self.assertIsNone(parse_energy_types(""))
+    def test_energy_types_are_parsed_from_the_fixed_type_list(self):
+        self.assertEqual(parse_energy_types(["Fire", "Water"]), ["Fire", "Water"])
+        self.assertIsNone(parse_energy_types(["", None]))
+        self.assertEqual(
+            parse_energy_types(["Rainbow"], allow_rainbow=True),
+            ["Rainbow"],
+        )
 
         with self.assertRaisesRegex(ValueError, "cannot contain duplicates"):
-            parse_energy_types("1, 2, 1")
-        with self.assertRaisesRegex(ValueError, "positive integers"):
-            parse_energy_types("0, 2")
-        with self.assertRaisesRegex(ValueError, "positive integers"):
-            parse_energy_types("fire, 2")
+            parse_energy_types(["Fire", "Fire"])
+        with self.assertRaisesRegex(ValueError, "at most two"):
+            parse_energy_types(["Fire", "Water", "Grass"])
+        with self.assertRaisesRegex(ValueError, "available energy types"):
+            parse_energy_types(["Fire", "Spark"])
+        with self.assertRaisesRegex(ValueError, "available energy types"):
+            parse_energy_types(["Rainbow"])
 
-    def test_model_rejects_duplicate_energy_type_ids(self):
+    def test_model_rejects_duplicate_or_unknown_energy_types(self):
         with self.assertRaisesRegex(ValueError, "cannot contain duplicates"):
-            PokemonCard(energy_types=[4, 4])
+            PokemonCard(energy_types=["Fire", "Fire"])
+        with self.assertRaisesRegex(ValueError, "at most two"):
+            PokemonCard(energy_types=["Fire", "Water", "Grass"])
+        with self.assertRaisesRegex(ValueError, "available energy types"):
+            PokemonCard(energy_types=["Spark"])
 
     def test_card_condition_accepts_only_the_preset_values(self):
         for condition in CARD_CONDITIONS:

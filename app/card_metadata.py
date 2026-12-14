@@ -27,30 +27,56 @@ def parse_card_condition(value: Optional[str]) -> Optional[str]:
     return condition
 
 
-def validate_energy_type_ids(value: Optional[object]) -> Optional[List[int]]:
+POKEMON_ENERGY_TYPES = (
+    "Colorless",
+    "Grass",
+    "Fire",
+    "Water",
+    "Lightning",
+    "Psychic",
+    "Fighting",
+    "Darkness",
+    "Metal",
+    "Fairy",
+)
+ENERGY_CARD_ENERGY_TYPES = POKEMON_ENERGY_TYPES + ("Rainbow",)
+ALL_ENERGY_TYPES = ENERGY_CARD_ENERGY_TYPES
+
+
+def validate_energy_types(value: Optional[object]) -> Optional[List[str]]:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise ValueError("Energy type IDs must be a list of unique positive integers.")
-    if any(type(item) is not int or item <= 0 for item in value):
-        raise ValueError("Energy type IDs must be positive integers.")
+        raise ValueError("Energy types must be a list of energy type names.")
+    if len(value) > 2:
+        raise ValueError("A card can have at most two energy types.")
+    if any(not isinstance(item, str) or item not in ALL_ENERGY_TYPES for item in value):
+        raise ValueError("Energy types must be chosen from the available energy types.")
     if len(set(value)) != len(value):
-        raise ValueError("Energy type IDs cannot contain duplicates.")
+        raise ValueError("Energy types cannot contain duplicates.")
     return value
 
 
-def parse_energy_types(value: Optional[str]) -> Optional[List[int]]:
-    if value is None or not value.strip():
+def parse_energy_types(
+    values: object,
+    *,
+    allow_rainbow: bool = False,
+) -> Optional[List[str]]:
+    if not isinstance(values, (list, tuple)):
         return None
 
-    entries = [entry.strip() for entry in value.split(",")]
-    if any(not entry for entry in entries):
-        raise ValueError("Enter energy type IDs separated by commas.")
-    try:
-        energy_type_ids = [int(entry) for entry in entries]
-    except ValueError as error:
-        raise ValueError("Energy type IDs must be positive integers.") from error
-    return validate_energy_type_ids(energy_type_ids)
+    cleaned = [
+        value.strip()
+        for value in values
+        if isinstance(value, str) and value.strip()
+    ]
+    if not cleaned:
+        return None
+
+    allowed_types = ENERGY_CARD_ENERGY_TYPES if allow_rainbow else POKEMON_ENERGY_TYPES
+    if any(value not in allowed_types for value in cleaned):
+        raise ValueError("Energy types must be chosen from the available energy types.")
+    return validate_energy_types(cleaned)
 
 
 def _centered_region_bounds(length: int, proportion: float) -> Tuple[int, int]:

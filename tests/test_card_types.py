@@ -52,7 +52,7 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
             (
                 "energy",
                 EnergyCard,
-                {"is_special": True, "energies_provided": "2"},
+                {"is_special": True, "is_acespec": True, "energies_provided": "2"},
             ),
         )
         for card_type, expected_class, fields in cases:
@@ -100,6 +100,9 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(card.pokemons_in_art, [pikachu])
                 else:
                     self.assertEqual(card.pokemons_in_art, [])
+                if card_type == "energy":
+                    self.assertTrue(card.is_acespec)
+                    self.assertTrue(card.is_special)
                 self.assertEqual(response.status_code, 303)
 
     def test_energy_count_is_limited_to_one_byte(self):
@@ -232,7 +235,8 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                         stamp=None,
                         holo_type=None,
                         card_owner_id=None,
-                        energy_types=None,
+                        energy_type_1=None,
+                        energy_type_2=None,
                         rarity=None,
                         hp=None,
                         level=None,
@@ -240,7 +244,7 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                         evolves_from=None,
                         evolves_to=None,
                         group_id=None,
-                        variant=None,
+                        holo_pattern=None,
                         collection_name=None,
                         collection_number=None,
                         number=None,

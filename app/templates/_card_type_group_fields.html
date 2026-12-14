@@ -1,0 +1,40 @@
+<div class="card-editor-type-group-row">
+    <div class="form-group">
+        <label class="form-label" for="card-type">Card type{{ label_suffix|default('', true) }}</label>
+        <select
+            id="card-type"
+            name="card_type"
+            class="form-select"
+            {% if card_type_required|default(false) %}required{% endif %}
+        >
+            {% for type_option in card_types %}
+            <option
+                value="{{ type_option.code }}"
+                {% if card_type_value|default('', true) == type_option.code %}selected{% endif %}
+            >{{ type_option.name }}</option>
+            {% endfor %}
+        </select>
+        {% if show_type_change_help|default(false) %}
+        <div class="form-text">
+            Changing the type creates a new card entry. Shared details are kept, but type-specific details may be lost.
+        </div>
+        {% endif %}
+    </div>
+    <div class="form-group">
+        <label class="form-label" for="card-group">Group{{ label_suffix|default('', true) }}</label>
+        <select id="card-group" name="group_id" class="form-select">
+            <option value="">No group</option>
+            {% for group in groups %}
+            <option
+                value="{{ group.id }}"
+                {% if selected_group_id|default('', true) == group.id %}selected{% endif %}
+            >{{ group.name }}</option>
+            {% endfor %}
+        </select>
+        {% if show_group_help|default(false) %}
+        <div class="form-text card-editor-group-help">
+            You can create groups from <a href="/cards">My Cards</a>.
+        </div>
+        {% endif %}
+    </div>
+</div>

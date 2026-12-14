@@ -1,0 +1,36 @@
+<div class="card-editor-combat-row">
+    <div class="form-group" data-card-fields="pokemon">
+        <label for="hp">HP{{ label_suffix|default('', true) }}</label>
+        <input
+            id="hp"
+            type="number"
+            name="hp"
+            step="1"
+            value="{{ hp_value|default('', true) }}"
+        >
+    </div>
+    <div class="form-group" data-card-fields="pokemon">
+        <label for="level">Level{{ label_suffix|default('', true) }}</label>
+        <input
+            id="level"
+            type="number"
+            name="level"
+            step="1"
+            value="{{ level_value|default('', true) }}"
+        >
+    </div>
+    <div class="form-group" data-card-fields="pokemon,energy">
+        <label for="energy-type-1">Energy type 1{{ label_suffix|default('', true) }}</label>
+        {% set energy_field_id = "energy-type-1" %}
+        {% set energy_field_name = "energy_type_1" %}
+        {% set energy_selected_value = energy_type_1_value|default('', true) %}
+        {% include "_energy_type_picker.html" %}
+    </div>
+    <div class="form-group" data-card-fields="pokemon,energy">
+        <label for="energy-type-2">Energy type 2{{ label_suffix|default('', true) }}</label>
+        {% set energy_field_id = "energy-type-2" %}
+        {% set energy_field_name = "energy_type_2" %}
+        {% set energy_selected_value = energy_type_2_value|default('', true) %}
+        {% include "_energy_type_picker.html" %}
+    </div>
+</div>

@@ -1,0 +1,23 @@
+{% for energy_type in energy_type_values %}
+{% if energy_type == 'Rainbow' %}
+<img
+    class="energy-type-icon energy-type-icon-rainbow"
+    src="/static/template-imgs/energy-imgs/20px/rainbow1.png"
+    alt="Rainbow Energy"
+    title="Rainbow Energy"
+>
+<img
+    class="energy-type-icon energy-type-icon-rainbow"
+    src="/static/template-imgs/energy-imgs/20px/rainbow2.png"
+    alt="Rainbow Energy"
+    title="Rainbow Energy"
+>
+{% elif pokemon_energy_types is defined and energy_type in pokemon_energy_types %}
+<img
+    class="energy-type-icon"
+    src="/static/template-imgs/energy-imgs/25px/{{ energy_type|lower }}.png"
+    alt="{{ energy_type }} Energy"
+    title="{{ energy_type }} Energy"
+>
+{% endif %}
+{% endfor %}
