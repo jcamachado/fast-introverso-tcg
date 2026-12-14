@@ -1,4 +1,6 @@
 # app/models.py
+import uuid
+
 from sqlalchemy import (
     Boolean,
     Column,
@@ -22,7 +24,12 @@ from app.card_metadata import validate_energy_types
 class User(Base):
     __tablename__ = "users"
     
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(
+        String(36),
+        primary_key=True,
+        index=True,
+        default=lambda: str(uuid.uuid4()),
+    )
     username = Column(String(50), unique=True, index=True, nullable=False)
     email = Column(String(100), unique=True, index=True, nullable=True)
     password_hash = Column(String(255), nullable=False)
@@ -93,7 +100,7 @@ class CardGroup(Base):
     name = Column(String(50), nullable=False)
     description = Column(String(300), nullable=True)
     color = Column(String(7), nullable=False, default="#475569", server_default="#475569")
-    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     owner = relationship("User", back_populates="card_groups")
@@ -237,7 +244,7 @@ class Card(Base):
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 
     # Foreign Keys
-    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    owner_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     card_set_id = Column(
         Integer,
         ForeignKey("card_sets.id", ondelete="SET NULL"),

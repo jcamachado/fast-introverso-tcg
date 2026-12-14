@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -168,6 +169,44 @@ class CardSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(card_set)
         db.execute.assert_not_awaited()
         db.add.assert_not_called()
+
+
+class SetAutocompleteTemplateTests(unittest.TestCase):
+    def test_set_name_and_code_inputs_link_to_their_datalists(self):
+        rendered = main.templates.get_template("_card_set_fields.html").render(
+            card_conditions=[],
+            card_artists=[],
+            card_languages=[],
+            card_language_flags={},
+            card_language_flag_emojis={},
+            card_language_codes=set(),
+        )
+
+        for field_id, datalist_id in (
+            ("set-name", "card-set-name-options"),
+            ("set-code", "card-set-code-options"),
+        ):
+            with self.subTest(field=field_id):
+                tag = re.search(rf'<input[^>]*id="{field_id}"[^>]*>', rendered)
+                self.assertIsNotNone(tag)
+                self.assertIn(f'list="{datalist_id}"', tag.group(0))
+
+    def test_set_code_options_suggest_codes_not_names(self):
+        card_set = SimpleNamespace(
+            name="Twilight Masquerade",
+            ptcgo_code="TWM",
+            code="sv6",
+            display_card_total=167,
+            release_year=2024,
+        )
+        rendered = main.templates.get_template("_card_set_options.html").render(
+            card_sets=[card_set]
+        )
+
+        self.assertIn('value="Twilight Masquerade"', rendered)
+        self.assertIn('value="TWM"', rendered)
+        self.assertIn('data-set-name="Twilight Masquerade"', rendered)
+        self.assertNotIn('label="Twilight Masquerade"', rendered)
 
 
 if __name__ == "__main__":

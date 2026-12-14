@@ -66,9 +66,9 @@ def get_session_secret_key() -> str:
     return hashlib.sha256(_SESSION_SECRET_BYTES).hexdigest()
 
 
-def create_session_token(user_id: int, *, issued_at: Optional[int] = None) -> str:
+def create_session_token(user_id: object, *, issued_at: Optional[int] = None) -> str:
     timestamp = int(time.time()) if issued_at is None else int(issued_at)
-    payload = f"{int(user_id)}.{timestamp}"
+    payload = f"{user_id}.{timestamp}"
     signature = hmac.new(
         _SESSION_SECRET_BYTES,
         payload.encode("ascii"),
@@ -82,15 +82,14 @@ def get_session_user_id(
     token: Optional[str],
     *,
     now: Optional[int] = None,
-) -> Optional[int]:
+) -> Optional[str]:
     if not token or len(token) > 256:
         return None
 
     try:
-        user_id_text, issued_at_text, encoded_signature = token.split(".", 2)
-        user_id = int(user_id_text)
+        user_id, issued_at_text, encoded_signature = token.split(".", 2)
         issued_at = int(issued_at_text)
-        if user_id <= 0:
+        if not user_id or len(user_id) > 64:
             return None
 
         payload = f"{user_id}.{issued_at}"
@@ -116,7 +115,7 @@ def get_session_user_id(
     return user_id
 
 
-def set_session_cookie(response: Response, user_id: int) -> None:
+def set_session_cookie(response: Response, user_id: object) -> None:
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=create_session_token(user_id),

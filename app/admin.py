@@ -55,13 +55,11 @@ SyncSession = sessionmaker(sync_engine, expire_on_commit=False)
 
 
 def _load_admin_user(user_id: object) -> Optional[User]:
-    try:
-        numeric_id = int(user_id)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    if user_id is None:
         return None
     with SyncSession() as session:
         user = session.execute(
-            select(User).where(User.id == numeric_id)
+            select(User).where(User.id == str(user_id))
         ).scalar_one_or_none()
     if user is None or not user.can_admin:
         return None

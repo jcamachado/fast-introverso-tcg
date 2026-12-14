@@ -36,6 +36,12 @@ class AdminDashboardTests(unittest.TestCase):
                 ),
             ])
             session.commit()
+            self.admin_id = session.execute(
+                select(User.id).where(User.username == "boss")
+            ).scalar_one()
+            self.regular_id = session.execute(
+                select(User.id).where(User.username == "collector")
+            ).scalar_one()
 
     def tearDown(self):
         self.engine.dispose()
@@ -62,8 +68,8 @@ class AdminDashboardTests(unittest.TestCase):
 
     def test_load_admin_user_only_returns_admins(self):
         with patch.object(admin_module, "SyncSession", self.session_factory):
-            self.assertEqual(admin_module._load_admin_user(1).username, "boss")
-            self.assertIsNone(admin_module._load_admin_user(2))
+            self.assertEqual(admin_module._load_admin_user(self.admin_id).username, "boss")
+            self.assertIsNone(admin_module._load_admin_user(self.regular_id))
             self.assertIsNone(admin_module._load_admin_user(999))
             self.assertIsNone(admin_module._load_admin_user("not-an-id"))
 
@@ -164,12 +170,12 @@ class AdminDashboardTests(unittest.TestCase):
             )
             self.assertTrue(
                 asyncio.run(
-                    backend.authenticate(make_request({"admin_user_id": 1}))
+                    backend.authenticate(make_request({"admin_user_id": self.admin_id}))
                 )
             )
             self.assertFalse(
                 asyncio.run(
-                    backend.authenticate(make_request({"admin_user_id": 2}))
+                    backend.authenticate(make_request({"admin_user_id": self.regular_id}))
                 )
             )
 
@@ -183,7 +189,7 @@ class AdminDashboardTests(unittest.TestCase):
                     "headers": [
                         (
                             b"cookie",
-                            f"session={create_session_token(1)}".encode(),
+                            f"session={create_session_token(self.admin_id)}".encode(),
                         )
                     ],
                     "session": {},
@@ -193,7 +199,7 @@ class AdminDashboardTests(unittest.TestCase):
                 asyncio.run(backend.authenticate(main_session_request))
             )
             self.assertEqual(
-                main_session_request.session["admin_user_id"], 1
+                main_session_request.session["admin_user_id"], self.admin_id
             )
 
     def test_setup_admin_mounts_secret_path_with_honeypot(self):

@@ -516,6 +516,57 @@
     margin-bottom: 0.5rem;
 }
 
+.card-editor-image[data-card-image-preview] {
+    cursor: zoom-in;
+}
+
+.card-editor-image-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 2055;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(10, 12, 20, 0.88);
+}
+
+.card-editor-image-lightbox[hidden] {
+    display: none;
+}
+
+.card-editor-image-lightbox-img {
+    width: auto;
+    height: auto;
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    object-fit: contain;
+    border-radius: 0.5rem;
+    box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.45);
+    background: #f1f3f7;
+}
+
+.card-editor-image-lightbox-close {
+    position: absolute;
+    top: 0.75rem;
+    right: 1rem;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.card-editor-image-lightbox-close:hover,
+.card-editor-image-lightbox-close:focus-visible {
+    background: rgba(255, 255, 255, 0.28);
+}
+
 .card-editor-actions {
     grid-column: 1 / -1;
     display: flex;

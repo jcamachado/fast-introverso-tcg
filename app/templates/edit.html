@@ -47,6 +47,11 @@
                         src="/static/{{ card.picture_path }}"
                         class="card-editor-image"
                         alt="Current card image"
+                        data-card-image-preview
+                        tabindex="0"
+                        role="button"
+                        title="Click to enlarge"
+                        aria-label="Enlarge current card image"
                     >
                     <p class="form-text">Upload a new image to replace it.</p>
                 {% else %}

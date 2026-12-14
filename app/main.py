@@ -231,6 +231,10 @@ async def startup():
 
 # ====== AUTH ROUTES ======
 
+@app.get("/")
+async def root():
+    return RedirectResponse(url="/login", status_code=303)
+
 @app.get("/login", response_class=HTMLResponse)
 async def login_page(request: Request):
     return templates.TemplateResponse("login.html", {"request": request})

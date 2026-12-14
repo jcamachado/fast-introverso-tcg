@@ -17,11 +17,14 @@ from app.auth import (
 )
 
 
+USER_ID = "3f6d2b7a-5c1e-4a8b-9d0e-1234567890ab"
+
+
 class SessionAuthTests(unittest.IsolatedAsyncioTestCase):
     def test_signed_session_token_verifies_and_expires(self):
-        token = create_session_token(42, issued_at=1_000)
+        token = create_session_token(USER_ID, issued_at=1_000)
 
-        self.assertEqual(get_session_user_id(token, now=1_060), 42)
+        self.assertEqual(get_session_user_id(token, now=1_060), USER_ID)
         self.assertIsNone(
             get_session_user_id(
                 token,
@@ -30,11 +33,11 @@ class SessionAuthTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_tampered_and_malformed_tokens_are_rejected(self):
-        token = create_session_token(42, issued_at=1_000)
+        token = create_session_token(USER_ID, issued_at=1_000)
         user_id, issued_at, signature = token.split(".")
 
         self.assertIsNone(
-            get_session_user_id(f"{int(user_id) + 1}.{issued_at}.{signature}", now=1_001)
+            get_session_user_id(f"00000000-0000-4000-8000-000000000000.{issued_at}.{signature}", now=1_001)
         )
         self.assertIsNone(get_session_user_id("not-a-session", now=1_001))
         self.assertIsNone(get_session_user_id("1.1000.%%%", now=1_001))
@@ -43,7 +46,7 @@ class SessionAuthTests(unittest.IsolatedAsyncioTestCase):
     def test_session_cookie_is_http_only_and_lax(self):
         response = Response()
 
-        set_session_cookie(response, 42)
+        set_session_cookie(response, USER_ID)
 
         cookies = SimpleCookie()
         cookies.load(response.headers["set-cookie"])
@@ -74,11 +77,11 @@ class SessionAuthTests(unittest.IsolatedAsyncioTestCase):
         db.execute.assert_not_awaited()
 
     async def test_get_current_user_loads_user_from_verified_cookie(self):
-        user = SimpleNamespace(id=42)
+        user = SimpleNamespace(id=USER_ID)
         request = Request({
             "type": "http",
             "headers": [
-                (b"cookie", f"{SESSION_COOKIE_NAME}={create_session_token(42)}".encode())
+                (b"cookie", f"{SESSION_COOKIE_NAME}={create_session_token(USER_ID)}".encode())
             ],
         })
         db = SimpleNamespace(
@@ -93,6 +96,16 @@ class SessionAuthTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIs(result, user)
         db.execute.assert_awaited_once()
+
+
+class RootRouteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_root_redirects_to_login(self):
+        from app.main import root
+
+        response = await root()
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/login")
 
 
 if __name__ == "__main__":

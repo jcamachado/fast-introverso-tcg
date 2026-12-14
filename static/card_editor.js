@@ -322,10 +322,71 @@
         }
     }
 
+    function initializeImagePreview(root) {
+        const image = root.querySelector("[data-card-image-preview]");
+        if (!image) return;
+
+        const lightbox = document.createElement("div");
+        lightbox.className = "card-editor-image-lightbox";
+        lightbox.hidden = true;
+        lightbox.setAttribute("role", "dialog");
+        lightbox.setAttribute("aria-modal", "true");
+        lightbox.setAttribute("aria-label", "Enlarged card image");
+
+        const previewImage = document.createElement("img");
+        previewImage.className = "card-editor-image-lightbox-img";
+        previewImage.alt = image.alt || "Enlarged card image";
+        lightbox.append(previewImage);
+
+        const closeButton = document.createElement("button");
+        closeButton.type = "button";
+        closeButton.className = "card-editor-image-lightbox-close";
+        closeButton.textContent = "\u00d7";
+        closeButton.setAttribute("aria-label", "Close image preview");
+        lightbox.append(closeButton);
+
+        // Keep the overlay inside the editor root (the form in the modal,
+        // the body on the standalone page) so it stays within any open
+        // Bootstrap modal's focus trap.
+        const host = root.nodeType === Node.ELEMENT_NODE ? root : document.body;
+        let previousOverflow = "";
+
+        function openPreview() {
+            previewImage.src = image.currentSrc || image.src;
+            host.append(lightbox);
+            lightbox.hidden = false;
+            previousOverflow = document.body.style.overflow;
+            document.body.style.overflow = "hidden";
+            closeButton.focus();
+        }
+
+        function closePreview() {
+            lightbox.hidden = true;
+            document.body.style.overflow = previousOverflow;
+            if (image.isConnected) image.focus();
+        }
+
+        image.addEventListener("click", openPreview);
+        image.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            openPreview();
+        });
+        lightbox.addEventListener("click", closePreview);
+        lightbox.addEventListener("keydown", (event) => {
+            if (event.key !== "Escape" || lightbox.hidden) return;
+            // Capture-phase handling keeps Escape from also closing an
+            // enclosing Bootstrap modal.
+            event.stopPropagation();
+            closePreview();
+        }, true);
+    }
+
     function initializeCardEditor(root) {
         initializeLanguagePicker(root);
         initializeSetAutocomplete(root);
         initializeEnergyPickers(root);
+        initializeImagePreview(root);
 
         const cardTypeSelect = root.querySelector("#card-type");
         if (!cardTypeSelect) return;
