@@ -145,6 +145,7 @@ def _header_layout(
     store_name: str,
     instagram_handle: str,
     x_handle: str,
+    grid_language: str,
 ) -> _HeaderLayout:
     padding = side_border + round(18 * scale)
     avatar_size = max(1, round(128 * scale))
@@ -164,7 +165,8 @@ def _header_layout(
 
     details = []
     if store_name:
-        details.append(f"Nome da Lojinha: {store_name}")
+        store_label = "Store" if grid_language == "en" else "Lojinha"
+        details.append(f"{store_label}: {store_name}")
     if instagram_handle:
         details.append(f"Instagram: @{instagram_handle}")
     if x_handle:
@@ -206,6 +208,7 @@ def _layout_for(
     store_name: str,
     instagram_handle: str,
     x_handle: str,
+    grid_language: str,
 ) -> _GridLayout:
     scale = cell_width / BASE_CELL_WIDTH
     columns = math.ceil(math.sqrt(card_count))
@@ -227,6 +230,7 @@ def _layout_for(
             store_name,
             instagram_handle,
             x_handle,
+            grid_language,
         )
     finally:
         measure_image.close()
@@ -253,6 +257,7 @@ def _fit_layout(
     store_name: str,
     instagram_handle: str,
     x_handle: str,
+    grid_language: str,
 ) -> _GridLayout:
     low = MIN_CELL_WIDTH
     high = target_cell_width
@@ -266,6 +271,7 @@ def _fit_layout(
             store_name,
             instagram_handle,
             x_handle,
+            grid_language,
         )
         if (
             layout.width <= MAX_GRID_DIMENSION
@@ -526,6 +532,7 @@ def _draw_placeholder(
     background: Tuple[int, int, int],
     text_color: Tuple[int, int, int],
     scale: float,
+    grid_language: str,
 ) -> None:
     draw = ImageDraw.Draw(image)
     draw.rectangle((0, 0, width - 1, height - 1), fill=background)
@@ -548,7 +555,7 @@ def _draw_placeholder(
         y += name_line_height
     draw.text(
         (width // 2, y),
-        "No image",
+        "No image" if grid_language == "en" else "Sem imagem",
         font=detail_font,
         fill=text_color,
         anchor="mt",
@@ -588,6 +595,7 @@ def _draw_grid_card(
     card_text_color: Tuple[int, int, int],
     avatar_image: Optional[Image.Image],
     profile_name: str,
+    grid_language: str,
 ) -> bool:
     x = (
         layout.side_border
@@ -637,6 +645,7 @@ def _draw_grid_card(
             card_background,
             card_text_color,
             layout.scale,
+            grid_language,
         )
 
     _draw_wood_frame(
@@ -721,10 +730,12 @@ def create_card_grid(
     avatar_path: Optional[Path] = None,
     background_color: Optional[str] = None,
     text_color: Optional[str] = None,
+    grid_language: str = "pt-BR",
 ) -> GridRenderResult:
     if not cards:
         raise ValueError("Select at least one card to create a grid.")
 
+    grid_language = "en" if grid_language == "en" else "pt-BR"
     available_widths = [
         size[0]
         for card in cards
@@ -743,6 +754,7 @@ def create_card_grid(
         store_name,
         instagram_handle,
         x_handle,
+        grid_language,
     )
     page_background = _safe_rgb("#ffffff", "#ffffff")
     card_background = _safe_rgb(background_color, "#f4f6fb")
@@ -775,6 +787,7 @@ def create_card_grid(
                 card_text_color,
                 avatar_image,
                 profile_name,
+                grid_language,
             ):
                 failed_image_count += 1
         _draw_side_borders(canvas, layout)

@@ -181,6 +181,19 @@
                 </div>
 
                 <div class="mb-4">
+                    <label class="form-label fw-semibold" for="gridLanguage">Grid language</label>
+                    <select id="gridLanguage" name="grid_language" class="form-select">
+                        {% for language in grid_languages %}
+                        <option
+                            value="{{ language.code }}"
+                            {% if (form_values.grid_language if form_values is defined else (user.grid_language or 'pt-BR')) == language.code %}selected{% endif %}
+                        >{{ language.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <div class="form-text">Choose the language used for grid labels and captions.</div>
+                </div>
+
+                <div class="mb-4">
                     <label class="form-label fw-semibold" for="avatar">Profile photo</label>
                     <input
                         id="avatar"

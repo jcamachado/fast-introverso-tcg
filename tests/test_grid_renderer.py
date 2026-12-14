@@ -6,14 +6,51 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-from PIL import Image
+from PIL import Image, ImageDraw
 from pydantic import ValidationError
 
-from app.grid_renderer import GridCard, _load_image, create_card_grid
+from app.grid_renderer import (
+    GridCard,
+    _header_layout,
+    _load_image,
+    create_card_grid,
+)
 from app.main import CardGridRequest, create_server_card_grid
 
 
 class GridRendererTests(unittest.TestCase):
+    def test_grid_language_localizes_the_store_caption(self):
+        image = Image.new("RGB", (1, 1))
+        draw = ImageDraw.Draw(image)
+        try:
+            portuguese = _header_layout(
+                draw,
+                1000,
+                9,
+                1,
+                "",
+                "My Store",
+                "",
+                "",
+                "pt-BR",
+            )
+            english = _header_layout(
+                draw,
+                1000,
+                9,
+                1,
+                "",
+                "My Store",
+                "",
+                "",
+                "en",
+            )
+        finally:
+            image.close()
+
+        self.assertIn("Lojinha: My Store", portuguese.detail_lines)
+        self.assertIn("Store: My Store", english.detail_lines)
+
     def test_large_card_source_is_downsampled_to_render_dimensions(self):
         with TemporaryDirectory() as directory:
             image_path = Path(directory) / "card.jpg"

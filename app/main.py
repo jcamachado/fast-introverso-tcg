@@ -89,6 +89,11 @@ CARD_GROUP_COLOR_VALUES = {color["value"] for color in CARD_GROUP_COLORS}
 CARD_GROUP_TEXT_COLORS = {
     color["value"]: color["text_color"] for color in CARD_GROUP_COLORS
 }
+GRID_LANGUAGES = (
+    {"code": "pt-BR", "name": "Português (Brasil)"},
+    {"code": "en", "name": "English"},
+)
+GRID_LANGUAGE_CODES = {language["code"] for language in GRID_LANGUAGES}
 POKEMON_REGIONS = (
     {"id": 1, "name": "Kanto"},
     {"id": 2, "name": "Johto"},
@@ -142,6 +147,7 @@ async def startup():
                 "profile_image_path": "VARCHAR(255)",
                 "instagram_handle": "VARCHAR(30)",
                 "x_handle": "VARCHAR(15)",
+                "grid_language": "VARCHAR(10) NOT NULL DEFAULT 'pt-BR'",
             }
             for name, column_type in profile_columns.items():
                 if name not in columns:
@@ -334,7 +340,12 @@ async def profile_page(
 ):
     return templates.TemplateResponse(
         "profile.html",
-        {"request": request, "user": current_user, "saved": saved}
+        {
+            "request": request,
+            "user": current_user,
+            "saved": saved,
+            "grid_languages": GRID_LANGUAGES,
+        }
     )
 
 @app.post("/profile")
@@ -344,6 +355,7 @@ async def update_profile(
     store_name: str = Form(""),
     instagram_handle: str = Form(""),
     x_handle: str = Form(""),
+    grid_language: str = Form("pt-BR"),
     avatar: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -353,6 +365,7 @@ async def update_profile(
         "store_name": store_name,
         "instagram_handle": instagram_handle,
         "x_handle": x_handle,
+        "grid_language": grid_language,
     }
 
     try:
@@ -366,6 +379,9 @@ async def update_profile(
 
         instagram_handle = normalize_social_handle("instagram", instagram_handle)
         x_handle = normalize_social_handle("x", x_handle)
+        grid_language = grid_language.strip()
+        if grid_language not in GRID_LANGUAGE_CODES:
+            raise ValueError("Choose Portuguese (Brazil) or English for the grid.")
 
         image_content = None
         image_extension = None
@@ -385,6 +401,7 @@ async def update_profile(
                 "user": current_user,
                 "error": str(error),
                 "form_values": form_values,
+                "grid_languages": GRID_LANGUAGES,
             },
             status_code=422,
         )
@@ -404,6 +421,7 @@ async def update_profile(
     current_user.store_name = store_name or None
     current_user.instagram_handle = instagram_handle
     current_user.x_handle = x_handle
+    current_user.grid_language = grid_language
     if new_image_path:
         current_user.profile_image_path = new_image_path
 
@@ -856,6 +874,7 @@ async def create_server_card_grid(
                 if selected_group
                 else None
             ),
+            grid_language=getattr(current_user, "grid_language", "pt-BR"),
         )
     except GridTooLargeError as error:
         raise HTTPException(status_code=413, detail=str(error)) from error

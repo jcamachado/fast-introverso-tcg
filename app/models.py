@@ -25,6 +25,12 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     display_name = Column(String(80), nullable=True)
     store_name = Column(String(80), nullable=True)
+    grid_language = Column(
+        String(10),
+        nullable=False,
+        default="pt-BR",
+        server_default="pt-BR",
+    )
     profile_image_path = Column(String(255), nullable=True)
     instagram_handle = Column(String(30), nullable=True)
     x_handle = Column(String(15), nullable=True)

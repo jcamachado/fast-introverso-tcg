@@ -242,7 +242,17 @@ function getGridImageDimensions(image) {
     };
 }
 
-function drawPlaceholder(context, name, x, y, width, height, backgroundColor, textColor) {
+function drawPlaceholder(
+    context,
+    name,
+    x,
+    y,
+    width,
+    height,
+    backgroundColor,
+    textColor,
+    gridLanguage
+) {
     context.fillStyle = backgroundColor;
     context.fillRect(x, y, width, height);
     context.fillStyle = textColor;
@@ -251,7 +261,11 @@ function drawPlaceholder(context, name, x, y, width, height, backgroundColor, te
     context.font = "600 16px system-ui, sans-serif";
     context.fillText(name, x + width / 2, y + height / 2 - 12, width - 24);
     context.font = "14px system-ui, sans-serif";
-    context.fillText("No image", x + width / 2, y + height / 2 + 14);
+    context.fillText(
+        gridLanguage === "en" ? "No image" : "Sem imagem",
+        x + width / 2,
+        y + height / 2 + 14
+    );
 }
 
 function wrapCanvasText(context, text, maxWidth) {
@@ -385,7 +399,12 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     }
 
     const details = [];
-    if (header.storeName) details.push(`Nome da Lojinha: ${header.storeName}`);
+    const english = header.gridLanguage === "en";
+    if (header.storeName) {
+        details.push(
+            `${english ? "Store" : "Lojinha"}: ${header.storeName}`
+        );
+    }
     if (header.instagramHandle) details.push(`Instagram: @${header.instagramHandle}`);
     if (header.xHandle) details.push(`X: @${header.xHandle}`);
 
@@ -504,7 +523,7 @@ function drawGridConditionMark(context, condition, x, y, layout) {
 
     const scale = layout.cellWidth / 320;
     const centerX = x + layout.cellWidth / 2;
-    const centerY = y + layout.cellHeight * 0.8;
+    const centerY = y + (layout.cardImageHeight || layout.cellHeight) * 0.8;
     context.save();
     context.font = `bold ${Math.max(12, Math.round(34 * scale))}px Arial, Helvetica, sans-serif`;
     context.textAlign = "center";
@@ -518,6 +537,56 @@ function drawGridConditionMark(context, condition, x, y, layout) {
     context.restore();
 }
 
+function fitGridText(context, text, maxWidth) {
+    if (context.measureText(text).width <= maxWidth) return text;
+    let fitted = text;
+    while (fitted.length > 1 && context.measureText(`${fitted}…`).width > maxWidth) {
+        fitted = fitted.slice(0, -1);
+    }
+    return `${fitted}…`;
+}
+
+function drawGridCardDetails(context, card, x, y, layout) {
+    if (!layout.showCardDetails) return;
+
+    const scale = layout.cellWidth / 320;
+    const fontSize = Math.max(10, Math.round(14 * scale));
+    const lineHeight = Math.max(12, Math.round(19 * scale));
+    const paddingX = Math.max(4, Math.round(8 * scale));
+    const textX = x + paddingX;
+    const maxWidth = layout.cellWidth - paddingX * 2;
+    const detailsY = y + layout.cardImageHeight + Math.max(3, Math.round(5 * scale));
+    const price = Number(card.price);
+    const gridLanguage = layout.gridLanguage === "en" ? "en" : "pt-BR";
+    const localizedPrice = Number.isFinite(price)
+        ? new Intl.NumberFormat(gridLanguage === "en" ? "en-US" : "pt-BR", {
+            style: "currency",
+            currency: "BRL"
+        }).format(price)
+        : "N/A";
+    const details = [
+        `${gridLanguage === "en" ? "Card" : "Carta"}: ${card.displayName || card.name || "N/A"}`,
+        `${gridLanguage === "en" ? "Price" : "Preço"}: ${localizedPrice}`,
+        `${gridLanguage === "en" ? "Number" : "Número"}: ${card.number || "N/A"}`
+    ];
+
+    context.save();
+    context.fillStyle = layout.groupTextColor || "#1f2937";
+    context.textAlign = "left";
+    context.textBaseline = "top";
+    details.forEach((detail, index) => {
+        context.font = index === 0
+            ? `bold ${fontSize}px Arial, Helvetica, sans-serif`
+            : `${fontSize}px Arial, Helvetica, sans-serif`;
+        context.fillText(
+            fitGridText(context, detail, maxWidth),
+            textX,
+            detailsY + index * lineHeight
+        );
+    });
+    context.restore();
+}
+
 function drawGridCard(context, card, index, layout) {
     const x =
         layout.sideBorderWidth + layout.cardGridOffsetX + layout.gap
@@ -525,6 +594,7 @@ function drawGridCard(context, card, index, layout) {
     const y =
         layout.headerHeight + layout.gap
         + Math.floor(index / layout.columns) * (layout.cellHeight + layout.gap);
+    const cardImageHeight = layout.cardImageHeight || layout.cellHeight;
     const isZeroQuantity = card.quantity === 0;
     context.save();
     if (isZeroQuantity) context.globalAlpha = 0.3;
@@ -534,14 +604,14 @@ function drawGridCard(context, card, index, layout) {
         const { width: imageWidth, height: imageHeight } = getGridImageDimensions(card.image);
         const scale = Math.min(
             layout.cellWidth / imageWidth,
-            layout.cellHeight / imageHeight
+            cardImageHeight / imageHeight
         );
         const width = imageWidth * scale;
         const height = imageHeight * scale;
         context.drawImage(
             card.image,
             x + (layout.cellWidth - width) / 2,
-            y + (layout.cellHeight - height) / 2,
+            y + (cardImageHeight - height) / 2,
             width,
             height
         );
@@ -552,9 +622,10 @@ function drawGridCard(context, card, index, layout) {
             x,
             y,
             layout.cellWidth,
-            layout.cellHeight,
+            cardImageHeight,
             layout.groupColor || "#eef1f7",
-            layout.groupTextColor || "#6c7484"
+            layout.groupTextColor || "#6c7484",
+            layout.gridLanguage
         );
     }
     drawWoodFrame(
@@ -562,13 +633,13 @@ function drawGridCard(context, card, index, layout) {
         x,
         y,
         layout.cellWidth,
-        layout.cellHeight,
+        cardImageHeight,
         layout.cardBorderWidth
     );
     context.restore();
 
     if (isZeroQuantity) {
-        const zeroQuantityWatermarkSize = layout.cellHeight * 0.4;
+        const zeroQuantityWatermarkSize = cardImageHeight * 0.4;
         context.save();
         context.globalAlpha = 0.5;
         drawGlassAvatar(
@@ -576,7 +647,7 @@ function drawGridCard(context, card, index, layout) {
             layout.avatar,
             layout.profileInitial,
             x + (layout.cellWidth - zeroQuantityWatermarkSize) / 2,
-            y + (layout.cellHeight - zeroQuantityWatermarkSize) / 2,
+            y + (cardImageHeight - zeroQuantityWatermarkSize) / 2,
             zeroQuantityWatermarkSize
         );
         context.restore();
@@ -584,7 +655,7 @@ function drawGridCard(context, card, index, layout) {
         const portraitSize = Math.min(
             52,
             layout.cellWidth - 2 * layout.cardBorderWidth - 8,
-            layout.cellHeight - 2 * layout.cardBorderWidth - 8
+            cardImageHeight - 2 * layout.cardBorderWidth - 8
         );
         const portraitInset = Math.min(
             8,
@@ -627,9 +698,10 @@ function drawGridCard(context, card, index, layout) {
         }
     }
     drawGridConditionMark(context, card.condition, x, y, layout);
+    drawGridCardDetails(context, card, x, y, layout);
 }
 
-function createGridCanvas(cardCount, header, avatar) {
+function createGridCanvas(cardCount, header, avatar, showCardDetails = false) {
     const columns = Math.ceil(Math.sqrt(cardCount));
     const rows = Math.ceil(cardCount / columns);
     const gap = 16;
@@ -638,10 +710,12 @@ function createGridCanvas(cardCount, header, avatar) {
     const maxDimension = 6000;
     const maxCanvasPixels = 24_000_000;
     const cardHeightRatio = 1.4;
+    const detailsHeightRatio = showCardDetails ? 72 / 320 : 0;
+    const cellHeightRatio = cardHeightRatio + detailsHeightRatio;
     let cellWidth = Math.floor(Math.min(
         320,
         (maxDimension - 2 * sideBorderWidth - gap * (columns + 1)) / columns,
-        (maxDimension - gap * (rows + 1)) / rows / cardHeightRatio
+        (maxDimension - gap * (rows + 1)) / rows / cellHeightRatio
     ));
     if (cellWidth < 48) {
         throw new Error("Too many cards for one grid. Select fewer cards and try again.");
@@ -668,7 +742,9 @@ function createGridCanvas(cardCount, header, avatar) {
             styledHeader,
             sideBorderWidth
         );
-        cellHeight = Math.round(cellWidth * cardHeightRatio);
+        const cardImageHeight = Math.round(cellWidth * cardHeightRatio);
+        const detailsHeight = Math.round(cellWidth * detailsHeightRatio);
+        cellHeight = cardImageHeight + detailsHeight;
         const totalHeight =
             headerLayout.headerHeight + rows * cellHeight + (rows + 1) * gap;
         const totalWidth = cardGridWidth + 2 * sideBorderWidth;
@@ -687,7 +763,7 @@ function createGridCanvas(cardCount, header, avatar) {
         );
         const nextCellWidth = Math.min(
             cellWidth - 1,
-            Math.floor(availableCellHeight / cardHeightRatio),
+            Math.floor(availableCellHeight / cellHeightRatio),
             Math.floor(cellWidth * pixelScale)
         );
         if (nextCellWidth < 48) {
@@ -712,6 +788,8 @@ function createGridCanvas(cardCount, header, avatar) {
         columns,
         cellWidth,
         cellHeight,
+        cardImageHeight: Math.round(cellWidth * cardHeightRatio),
+        showCardDetails,
         gap,
         sideBorderWidth,
         cardBorderWidth,
@@ -719,6 +797,7 @@ function createGridCanvas(cardCount, header, avatar) {
         headerHeight,
         groupColor,
         groupTextColor,
+        gridLanguage: styledHeader.gridLanguage === "en" ? "en" : "pt-BR",
         avatar,
         profileInitial: styledHeader.profileName.trim().charAt(0).toUpperCase()
     };
@@ -825,6 +904,11 @@ async function downloadSelectedGrid() {
     try {
         const cards = selected.map((element) => ({
             name: element.dataset.cardName,
+            displayName: element.dataset.cardName,
+            number: element.dataset.cardCollectionNumber
+                || element.dataset.cardNumber
+                || "",
+            price: Number(element.dataset.cardValue),
             quantity: Number(element.dataset.cardQuantity),
             condition: element.dataset.cardCondition,
             imageSource: element.dataset.gridImage,
@@ -849,6 +933,7 @@ async function downloadSelectedGrid() {
 
         const header = {
             description: downloadGridButton.dataset.gridDescription || "",
+            gridLanguage: downloadGridButton.dataset.gridLanguage || "pt-BR",
             storeName: downloadGridButton.dataset.gridStoreName || "",
             instagramHandle: downloadGridButton.dataset.gridInstagram || "",
             xHandle: downloadGridButton.dataset.gridX || "",
@@ -858,7 +943,8 @@ async function downloadSelectedGrid() {
         const { canvas, columns, rows, drawCard } = createGridCanvas(
             cards.length,
             header,
-            avatar
+            avatar,
+            cards.length <= 16
         );
         let failedImageCount = 0;
         const batchSize = 100;
@@ -872,6 +958,9 @@ async function downloadSelectedGrid() {
                     drawCard(
                         {
                             name: card.name,
+                            displayName: card.displayName,
+                            number: card.number,
+                            price: card.price,
                             image,
                             quantity: card.quantity,
                             condition: card.condition
