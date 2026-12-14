@@ -148,17 +148,6 @@
     min-width: 0;
 }
 
-.card-editor-condition-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.7fr);
-    align-items: end;
-    gap: 0.65rem;
-}
-
-.card-editor-condition-row > .form-group {
-    min-width: 0;
-}
-
 .card-editor-group-help {
     grid-column: 1 / -1;
 }

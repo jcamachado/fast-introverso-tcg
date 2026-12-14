@@ -62,7 +62,15 @@ from app.card_metadata import (
     parse_card_condition,
     parse_energy_types,
 )
-from app.auth import hash_password, verify_password, authenticate_user, get_current_user, get_current_admin_user
+from app.auth import (
+    authenticate_user,
+    clear_session_cookie,
+    get_current_admin_user,
+    get_current_user,
+    hash_password,
+    set_session_cookie,
+    verify_password,
+)
 from app.admin import setup_admin
 from app.tcgdex import (
     TCGdexUnavailable,
@@ -546,13 +554,13 @@ async def login(
         )
     
     response = RedirectResponse(url="/home", status_code=303)
-    response.set_cookie(key="user_id", value=str(user.id))
+    set_session_cookie(response, user.id)
     return response
 
 @app.get("/logout")
 async def logout():
     response = RedirectResponse(url="/login")
-    response.delete_cookie("user_id")
+    clear_session_cookie(response)
     return response
 
 @app.get("/register", response_class=HTMLResponse)
@@ -585,7 +593,7 @@ async def register(
     await db.refresh(new_user)
     
     response = RedirectResponse(url="/login", status_code=303)
-    response.set_cookie(key="user_id", value=str(new_user.id))
+    set_session_cookie(response, new_user.id)
     return response
 
 # ====== CRUD ROUTES ======
@@ -1871,8 +1879,6 @@ async def create_card(
     is_special: bool = Form(False),
     energies_provided: Optional[str] = Form(None),
     release_year: Optional[str] = Form(None),
-    total_number: Optional[str] = Form(None),
-    real_total_number: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
@@ -1899,12 +1905,6 @@ async def create_card(
     )
     card_value = parse_form_float(value, "Value", minimum=0)
     release_year = parse_optional_form_int(release_year, "Release year")
-    total_number = parse_optional_form_int(total_number, "Set card total", minimum=0)
-    real_total_number = parse_optional_form_int(
-        real_total_number,
-        "Set real card total",
-        minimum=0,
-    )
     card_owner_id = parse_optional_form_int(
         card_owner_id,
         "Card owner ID",
@@ -1932,8 +1932,6 @@ async def create_card(
         code=set_code,
         language=language,
         release_year=release_year,
-        total_number=total_number,
-        real_total_number=real_total_number,
     )
 
     # Handle image upload
@@ -2114,8 +2112,6 @@ async def edit_card(
     is_special: bool = Form(False),
     energies_provided: Optional[str] = Form(None),
     release_year: Optional[str] = Form(None),
-    total_number: Optional[str] = Form(None),
-    real_total_number: Optional[str] = Form(None),
     stamp: Optional[str] = Form(None, max_length=50),
     holo_type: Optional[str] = Form(None, max_length=50),
     card_owner_id: Optional[str] = Form(None),
@@ -2159,12 +2155,6 @@ async def edit_card(
     is_energy_card = target_card_type == "energy"
     card_value = parse_form_float(value, "Value", minimum=0)
     release_year = parse_optional_form_int(release_year, "Release year")
-    total_number = parse_optional_form_int(total_number, "Set card total", minimum=0)
-    real_total_number = parse_optional_form_int(
-        real_total_number,
-        "Set real card total",
-        minimum=0,
-    )
     card_owner_id = parse_optional_form_int(
         card_owner_id,
         "Card owner ID",
@@ -2192,8 +2182,6 @@ async def edit_card(
         code=set_code,
         language=language,
         release_year=release_year,
-        total_number=total_number,
-        real_total_number=real_total_number,
     )
 
     # Update fields
