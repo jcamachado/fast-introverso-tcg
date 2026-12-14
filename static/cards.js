@@ -666,10 +666,6 @@ function drawGridCardDetails(context, card, x, y, layout) {
 
     const scale = layout.cellWidth / 320;
     const fontSize = Math.max(11, Math.round(15 * scale));
-    const paddingX = Math.max(4, Math.round(8 * scale));
-    const textX = x + paddingX;
-    const maxWidth = layout.cellWidth - paddingX * 2;
-    let detailsY = y + layout.cardImageHeight + Math.max(3, Math.round(6 * scale));
     const price = Number(card.price);
     const gridLanguage = layout.gridLanguage === "en" ? "en" : "pt-BR";
     const localizedPrice = Number.isFinite(price)
@@ -697,30 +693,129 @@ function drawGridCardDetails(context, card, x, y, layout) {
         fontSize,
         bold: false
     });
+    if (card.condition) {
+        details.push({
+            text: `${gridLanguage === "en" ? "Condition" : "Condição"}: ${card.condition}`,
+            fontSize: Math.max(12, Math.round(16 * scale)),
+            bold: true
+        });
+    }
 
     context.save();
-    context.fillStyle = layout.groupTextColor || "#1f2937";
     context.textAlign = "left";
     context.textBaseline = "top";
+    const plaqueInset = Math.max(6, Math.round(10 * scale));
+    const plaqueX = x + plaqueInset;
+    const plaqueWidth = layout.cellWidth - 2 * plaqueInset;
+    const textX = plaqueX + Math.max(5, Math.round(8 * scale));
+    const maxWidth = plaqueWidth - Math.max(10, Math.round(16 * scale));
+    let textY = y + layout.cardImageHeight + Math.max(14, Math.round(18 * scale));
     details.forEach((detail) => {
         context.font = `${detail.bold ? "bold " : ""}${detail.fontSize}px Arial, Helvetica, sans-serif`;
+        const fittedText = fitGridText(context, detail.text, maxWidth);
         if (detail.outlined) {
             context.lineJoin = "round";
             context.lineWidth = Math.max(2, Math.round(3 * scale));
-            context.strokeStyle = "#ffffff";
-            context.shadowColor = "rgba(17, 24, 39, 0.7)";
+            context.strokeStyle = "#fff2c2";
+            context.shadowColor = "rgba(62, 37, 8, 0.65)";
             context.shadowBlur = Math.max(1, Math.round(2 * scale));
-            context.strokeText(fitGridText(context, detail.text, maxWidth), textX, detailsY);
+            context.strokeText(fittedText, textX, textY);
             context.shadowBlur = 0;
         }
-        context.fillText(
-            fitGridText(context, detail.text, maxWidth),
-            textX,
-            detailsY
-        );
-        detailsY += Math.max(14, Math.round(detail.fontSize * 1.18));
+        context.fillStyle = detail.outlined ? "#321d08" : "#49300f";
+        context.fillText(fittedText, textX, textY);
+        textY += Math.max(14, Math.round(detail.fontSize * 1.12));
     });
     context.restore();
+}
+
+function drawGoldPlaque(context, x, y, width, height, scale) {
+    const inset = Math.max(5, Math.round(8 * scale));
+    const plaqueX = x + inset;
+    const plaqueY = y + layoutPlaqueTopInset(scale);
+    const plaqueWidth = width - inset * 2;
+    const plaqueHeight = height - layoutPlaqueTopInset(scale) - inset;
+    if (plaqueWidth <= 0 || plaqueHeight <= 0) return;
+
+    context.save();
+    context.shadowColor = "rgba(48, 29, 8, 0.42)";
+    context.shadowBlur = Math.max(2, Math.round(5 * scale));
+    context.shadowOffsetY = Math.max(1, Math.round(2 * scale));
+    const tracePlaque = () => {
+        context.beginPath();
+        if (typeof context.roundRect === "function") {
+            context.roundRect(
+                plaqueX,
+                plaqueY,
+                plaqueWidth,
+                plaqueHeight,
+                Math.max(3, Math.round(7 * scale))
+            );
+        } else {
+            context.rect(plaqueX, plaqueY, plaqueWidth, plaqueHeight);
+        }
+    };
+    const gold = context.createLinearGradient(0, plaqueY, 0, plaqueY + plaqueHeight);
+    gold.addColorStop(0, "#fff1a8");
+    gold.addColorStop(0.18, "#d5a83b");
+    gold.addColorStop(0.48, "#ffec91");
+    gold.addColorStop(0.72, "#bf8b24");
+    gold.addColorStop(1, "#f5d875");
+    tracePlaque();
+    context.fillStyle = gold;
+    context.fill();
+    context.shadowColor = "transparent";
+    context.lineWidth = Math.max(2, Math.round(3 * scale));
+    context.strokeStyle = "#56370d";
+    context.stroke();
+
+    const innerInset = Math.max(3, Math.round(5 * scale));
+    context.beginPath();
+    if (typeof context.roundRect === "function") {
+        context.roundRect(
+            plaqueX + innerInset,
+            plaqueY + innerInset,
+            plaqueWidth - innerInset * 2,
+            plaqueHeight - innerInset * 2,
+            Math.max(2, Math.round(4 * scale))
+        );
+    } else {
+        context.rect(
+            plaqueX + innerInset,
+            plaqueY + innerInset,
+            plaqueWidth - innerInset * 2,
+            plaqueHeight - innerInset * 2
+        );
+    }
+    context.lineWidth = Math.max(1, Math.round(scale));
+    context.strokeStyle = "rgba(255, 249, 207, 0.88)";
+    context.stroke();
+
+    const rivetRadius = Math.max(1.5, 2.2 * scale);
+    for (const rivetX of [plaqueX + innerInset + rivetRadius, plaqueX + plaqueWidth - innerInset - rivetRadius]) {
+        for (const rivetY of [plaqueY + innerInset + rivetRadius, plaqueY + plaqueHeight - innerInset - rivetRadius]) {
+            const rivet = context.createRadialGradient(
+                rivetX - rivetRadius / 3,
+                rivetY - rivetRadius / 3,
+                0,
+                rivetX,
+                rivetY,
+                rivetRadius
+            );
+            rivet.addColorStop(0, "#fff7c7");
+            rivet.addColorStop(0.55, "#a8751d");
+            rivet.addColorStop(1, "#50320a");
+            context.beginPath();
+            context.arc(rivetX, rivetY, rivetRadius, 0, Math.PI * 2);
+            context.fillStyle = rivet;
+            context.fill();
+        }
+    }
+    context.restore();
+}
+
+function layoutPlaqueTopInset(scale) {
+    return Math.max(3, Math.round(5 * scale));
 }
 
 function drawGridCard(context, card, index, layout) {
@@ -781,6 +876,16 @@ function drawGridCard(context, card, index, layout) {
         layout.cardBorderWidth
     );
     context.restore();
+    if (layout.showCardDetails) {
+        drawGoldPlaque(
+            context,
+            x,
+            y + cardImageHeight,
+            layout.cellWidth,
+            layout.cellHeight - cardImageHeight,
+            layout.cellWidth / 320
+        );
+    }
 
     if (isZeroQuantity) {
         const zeroQuantityWatermarkSize = cardImageHeight * 0.4;
@@ -864,7 +969,7 @@ function createGridCanvas(
     const maxDimension = 16_000;
     const maxCanvasPixels = 60_000_000;
     const cardHeightRatio = 1.4;
-    const detailsHeightRatio = showCardDetails ? 112 / 320 : 0;
+    const detailsHeightRatio = showCardDetails ? 140 / 320 : 0;
     const cellHeightRatio = cardHeightRatio + detailsHeightRatio;
     const targetCellWidth = Math.min(4096, Math.max(320, ...sourceCellWidths));
     let cellWidth = Math.floor(Math.min(
