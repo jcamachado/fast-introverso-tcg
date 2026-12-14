@@ -177,6 +177,17 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIsNotNone(name_input)
         self.assertNotIn("hidden", name_input.group(0))
 
+    def test_card_creation_actions_are_only_on_my_cards_page(self):
+        navbar = Path("app/templates/base.html").read_text(encoding="utf-8")
+        home = Path("app/templates/home.html").read_text(encoding="utf-8")
+        cards = Path("app/templates/cards.html").read_text(encoding="utf-8")
+
+        self.assertNotIn('href="/cards/create"', navbar)
+        self.assertNotIn('href="/cards/add-images"', navbar)
+        self.assertNotIn('href="/cards/create"', home)
+        self.assertIn('href="/cards/create{% if selected_group %}', cards)
+        self.assertIn('href="/cards/add-images{% if selected_group %}', cards)
+
     def test_listing_images_and_scripts_are_loaded_progressively(self):
         cards = [make_card(id=index) for index in range(1, 6)]
         rendered = render_listing(cards)
