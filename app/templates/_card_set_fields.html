@@ -1,0 +1,53 @@
+<div class="card-editor-set-block">
+    <div class="card-editor-set-row">
+        <div class="form-group">
+            <label for="set-name">Set name{{ label_suffix|default('', true) }}</label>
+            <input
+                id="set-name"
+                type="text"
+                name="collection_name"
+                maxlength="100"
+                value="{{ set_name_value|default('', true) }}"
+                list="card-set-name-options"
+            >
+        </div>
+        <div class="form-group">
+            <label for="set-code">Set code{{ label_suffix|default('', true) }}</label>
+            <input
+                id="set-code"
+                type="text"
+                name="set_code"
+                maxlength="30"
+                value="{{ set_code_value|default('', true) }}"
+                list="card-set-code-options"
+            >
+        </div>
+        <div class="form-group">
+            <label for="total-number">Set card total{{ label_suffix|default('', true) }}</label>
+            <input
+                id="total-number"
+                type="number"
+                name="total_number"
+                min="0"
+                step="1"
+                value="{{ set_total_value|default('', true) }}"
+                readonly
+            >
+        </div>
+        <div class="form-group card-editor-set-language">
+            <label><span class="visually-hidden">Card language</span>&nbsp;</label>
+            {% set current_language = set_language_value|default('', true) %}
+            {% include "_language_picker.html" %}
+        </div>
+    </div>
+    <div class="form-group card-editor-set-release-year">
+        <label for="release-year">Release year{{ label_suffix|default('', true) }}</label>
+        <input
+            id="release-year"
+            type="number"
+            name="release_year"
+            step="1"
+            value="{{ release_year_value|default('', true) }}"
+        >
+    </div>
+</div>

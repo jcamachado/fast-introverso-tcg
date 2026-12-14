@@ -1,0 +1,37 @@
+<div class="card-editor-condition-row">
+    <div class="form-group">
+        <label for="condition">Condition{{ label_suffix|default('', true) }}</label>
+        <select id="condition" name="condition" class="form-select card-editor-condition">
+            <option value="">Select a condition</option>
+            {% for condition in card_conditions %}
+            <option value="{{ condition }}" {% if condition_value|default('', true) == condition %}selected{% endif %}>
+                {{ condition }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="holo-type">Holo type{{ label_suffix|default('', true) }}</label>
+        {% set holo_types = ("Foil", "Reverse Foil") %}
+        <select id="holo-type" name="holo_type" class="form-select">
+            <option value="">Select a holo type</option>
+            {% if holo_type_value|default('', true) and holo_type_value not in holo_types %}
+            <option value="{{ holo_type_value }}" selected>{{ holo_type_value }}</option>
+            {% endif %}
+            {% for holo_type in holo_types %}
+            <option value="{{ holo_type }}" {% if holo_type_value|default('', true) == holo_type %}selected{% endif %}>
+                {{ holo_type }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="number-in-set">Number in set{{ label_suffix|default('', true) }}</label>
+        <input
+            id="number-in-set"
+            type="text"
+            name="number_in_set"
+            value="{{ number_in_set_value|default('', true) }}"
+        >
+    </div>
+</div>

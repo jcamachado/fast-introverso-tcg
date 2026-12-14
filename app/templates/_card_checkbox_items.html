@@ -1,0 +1,12 @@
+{% for field, label in checkbox_fields %}
+<div class="form-check">
+    <input
+        class="form-check-input"
+        type="checkbox"
+        name="{{ field }}"
+        id="{{ field }}"
+        {% if card is defined and card and card|attr(field) %}checked{% endif %}
+    >
+    <label class="form-check-label" for="{{ field }}">{{ label }}</label>
+</div>
+{% endfor %}

@@ -61,182 +61,16 @@
             </select>
         </div>
 
-        <div class="card-editor-name-row">
-            <div class="mb-3">
-                <div class="d-flex align-items-center gap-2 mb-2">
-                    <label class="form-label mb-0" for="card-name">Card name</label>
-                    <span id="pokedex-id-indicator" class="badge text-bg-secondary" hidden></span>
-                </div>
-                <input
-                    id="card-name"
-                    type="text"
-                    name="name"
-                    class="form-control"
-                    autocomplete="off"
-                    required
-                >
-                <datalist id="pokemon-name-options">
-                    {% for pokemon in pokemon_names %}
-                    <option value="{{ pokemon.name }}" data-pokedex-id="{{ pokemon.id }}"></option>
-                    {% endfor %}
-                </datalist>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" for="display-name">Display name</label>
-                <input
-                    id="display-name"
-                    type="text"
-                    name="display_name"
-                    class="form-control"
-                    maxlength="100"
-                >
-                <div class="form-text">Optional name shown in your card listing.</div>
-            </div>
-            <div class="mb-3">
-                <label class="form-label" for="extra-name-text">Extra name text</label>
-                <input
-                    id="extra-name-text"
-                    type="text"
-                    name="extra_name_text"
-                    class="form-control"
-                    maxlength="100"
-                >
-            </div>
-        </div>
+        {% set show_display_name_help = true %}
+        {% include "_card_name_fields.html" %}
 
-        <div class="card-editor-small-fields">
-            <div class="form-group">
-                <label class="form-label" for="value">Value (R$)</label>
-                <input
-                    id="value"
-                    type="number"
-                    name="value"
-                    class="form-control"
-                    step="0.01"
-                    min="0"
-                    value="0"
-                >
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="quantity">Quantity</label>
-                <input
-                    id="quantity"
-                    type="number"
-                    name="quantity"
-                    class="form-control"
-                    value="1"
-                    min="0"
-                >
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="card-group">Group</label>
-                <select id="card-group" name="group_id" class="form-select">
-                    <option value="">No group</option>
-                    {% for group in groups %}
-                    <option
-                        value="{{ group.id }}"
-                        {% if selected_group and selected_group.id == group.id %}selected{% endif %}
-                    >{{ group.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="rarity">Rarity</label>
-                <select id="rarity" name="rarity" class="form-select">
-                    <option value="">Select a rarity</option>
-                    {% for rarity in card_rarities %}
-                    <option value="{{ rarity }}">{{ rarity }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% if not groups %}
-            <div class="form-text card-editor-group-help">
-                You can create groups from <a href="/cards">My Cards</a>.
-            </div>
-            {% endif %}
-        </div>
+        {% set selected_group_id = selected_group.id if selected_group else '' %}
+        {% set show_group_help = not groups %}
+        {% include "_card_small_fields.html" %}
 
-        <div class="card-editor-set-block">
-            <div class="card-editor-set-row">
-                <div class="form-group">
-                    <label class="form-label" for="set-name">Set name</label>
-                    <input
-                        id="set-name"
-                        type="text"
-                        name="collection_name"
-                        class="form-control"
-                        list="card-set-name-options"
-                    >
-                </div>
-                <div class="form-group">
-                    <label class="form-label" for="set-code">Set code</label>
-                    <input
-                        id="set-code"
-                        type="text"
-                        name="set_code"
-                        class="form-control"
-                        maxlength="30"
-                        list="card-set-code-options"
-                    >
-                </div>
-                <div class="form-group">
-                    <label class="form-label" for="total-number">Set card total</label>
-                    <input
-                        id="total-number"
-                        type="number"
-                        name="total_number"
-                        class="form-control"
-                        min="0"
-                        step="1"
-                        readonly
-                    >
-                </div>
-                <div class="form-group card-editor-set-language">
-                    <label><span class="visually-hidden">Card language</span>&nbsp;</label>
-                    {% set current_language = '' %}
-                    {% include "_language_picker.html" %}
-                </div>
-            </div>
-            <div class="form-group card-editor-set-release-year">
-                <label class="form-label" for="release-year">Release year</label>
-                <input
-                    id="release-year"
-                    type="number"
-                    name="release_year"
-                    class="form-control"
-                    step="1"
-                >
-            </div>
-        </div>
+        {% include "_card_set_fields.html" %}
 
-        <div class="card-editor-condition-row">
-            <div class="form-group">
-                <label class="form-label" for="condition">Condition</label>
-                <select id="condition" name="condition" class="form-select card-editor-condition">
-                    <option value="">Select a condition</option>
-                    {% for condition in card_conditions %}
-                    <option value="{{ condition }}">{{ condition }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="holo-type">Holo type</label>
-                <select id="holo-type" name="holo_type" class="form-select">
-                    <option value="">Select a holo type</option>
-                    <option value="Foil">Foil</option>
-                    <option value="Reverse Foil">Reverse Foil</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label class="form-label" for="number-in-set">Number in set</label>
-                <input
-                    id="number-in-set"
-                    type="text"
-                    name="number_in_set"
-                    class="form-control"
-                >
-            </div>
-        </div>
+        {% include "_card_condition_fields.html" %}
 
         <section class="mb-4 p-3 border rounded" aria-labelledby="card-metadata-heading">
             <h2 id="card-metadata-heading" class="h5">Shared card details</h2>
@@ -263,39 +97,29 @@
                 </div>
                 <div class="col-12" data-card-fields="pokemon">
                     <div class="card-editor-checkboxes">
-                        {% for field, label in [
+                        {% set checkbox_fields = [
                             ('is_ex', 'EX'), ('is_big_ex', 'Big EX'), ('is_mega', 'Mega'),
                             ('is_v', 'V'), ('is_vmax', 'VMAX'), ('is_vstar', 'VSTAR'),
                             ('is_delta_species', 'Delta Species'), ('is_team_rocket', 'Team Rocket'),
                             ('is_shiny', 'Shiny'), ('is_radiant', 'Radiant'),
                             ('is_dark', 'Dark'), ('is_light', 'Light')
                         ] %}
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
-                            <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-                        </div>
-                        {% endfor %}
+                        {% include "_card_checkbox_items.html" %}
                     </div>
                 </div>
                 <div class="col-12" data-card-fields="trainer">
                     <div class="card-editor-checkboxes">
-                        {% for field, label in [
+                        {% set checkbox_fields = [
                             ('is_acespec', 'ACE SPEC'), ('is_supporter', 'Supporter'),
                             ('is_tool', 'Tool'), ('is_stadium', 'Stadium'), ('is_fossil', 'Fossil')
                         ] %}
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="{{ field }}" id="{{ field }}">
-                            <label class="form-check-label" for="{{ field }}">{{ label }}</label>
-                        </div>
-                        {% endfor %}
+                        {% include "_card_checkbox_items.html" %}
                     </div>
                 </div>
                 <div class="col-12" data-card-fields="energy">
                     <div class="card-editor-checkboxes">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="is_special" id="is-special">
-                            <label class="form-check-label" for="is-special">Special energy</label>
-                        </div>
+                        {% set checkbox_fields = [('is_special', 'Special energy')] %}
+                        {% include "_card_checkbox_items.html" %}
                     </div>
                 </div>
                 <div class="col-md-6">

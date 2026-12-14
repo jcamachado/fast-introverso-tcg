@@ -1,0 +1,54 @@
+<div class="card-editor-small-fields">
+    <div class="form-group">
+        <label for="value">Value (R$){{ label_suffix|default('', true) }}</label>
+        <input
+            id="value"
+            type="number"
+            name="value"
+            value="{{ value_value|default(0, true) }}"
+            step="0.01"
+            min="0"
+        >
+    </div>
+    <div class="form-group">
+        <label for="quantity">Quantity{{ label_suffix|default('', true) }}</label>
+        <input
+            id="quantity"
+            type="number"
+            name="quantity"
+            value="{{ quantity_value|default(1, true) }}"
+            min="0"
+        >
+    </div>
+    <div class="form-group">
+        <label for="card-group">Group{{ label_suffix|default('', true) }}</label>
+        <select id="card-group" name="group_id" class="form-select">
+            <option value="">No group</option>
+            {% for group in groups %}
+            <option
+                value="{{ group.id }}"
+                {% if selected_group_id|default('', true) == group.id %}selected{% endif %}
+            >{{ group.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="rarity">Rarity{{ label_suffix|default('', true) }}</label>
+        <select id="rarity" name="rarity" class="form-select">
+            <option value="">Select a rarity</option>
+            {% if rarity_value|default('', true) and rarity_value not in card_rarities %}
+            <option value="{{ rarity_value }}" selected>{{ rarity_value }}</option>
+            {% endif %}
+            {% for rarity in card_rarities %}
+            <option value="{{ rarity }}" {% if rarity_value|default('', true) == rarity %}selected{% endif %}>
+                {{ rarity }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    {% if show_group_help|default(false) %}
+    <div class="form-text card-editor-group-help">
+        You can create groups from <a href="/cards">My Cards</a>.
+    </div>
+    {% endif %}
+</div>
