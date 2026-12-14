@@ -1,4 +1,7 @@
-importScripts("https://docs.opencv.org/4.10.0/opencv.js");
+importScripts(
+    "/static/card_dimensions.js",
+    "https://docs.opencv.org/4.10.0/opencv.js"
+);
 
 let cvReady = false;
 self.cv = self.cv || {};
@@ -58,8 +61,8 @@ self.onmessage = async function (event) {
 
         if (input.action === "crop") {
             const points = input.quad;
-            const outputWidth = 500;
-            const outputHeight = 700;
+            const outputWidth = self.POKEMON_CARD_DIMENSIONS.cropOutputWidthPx;
+            const outputHeight = self.POKEMON_CARD_DIMENSIONS.cropOutputHeightPx;
             const sourcePoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
                 points[0].x, points[0].y,
                 points[1].x, points[1].y,
@@ -198,7 +201,9 @@ self.onmessage = async function (event) {
             cv.MORPH_CLOSE,
             kernel
         );
-        const targetAspect = 63.5 / 88.9;
+        const targetAspect = self.POKEMON_CARD_DIMENSIONS.aspectRatio;
+        const maxAspectRatioError =
+            self.POKEMON_CARD_DIMENSIONS.maxDetectionAspectRatioError;
 
         function findCandidateQuads(edgeMask) {
             const contours = new cv.MatVector();
@@ -246,11 +251,11 @@ self.onmessage = async function (event) {
                         const ratio = quadAspectRatio(quad);
                         const ratioError =
                             Math.abs(ratio - targetAspect) / targetAspect;
-                        if (ratioError <= 0.18 && area > bestArea) {
+                        if (ratioError <= maxAspectRatioError && area > bestArea) {
                             bestQuad = quad;
                             bestArea = area;
                         }
-                        if (ratioError <= 0.12) {
+                        if (ratioError <= maxAspectRatioError) {
                             nearbyQuads.push({ quad: quad, area: area });
                         }
                         allQuads.push({ quad: quad, area: area });
@@ -486,6 +491,9 @@ self.onmessage = async function (event) {
 
         function addCandidate(quad, label) {
             if (!quad || candidates.length >= 3) return;
+            const aspectRatioError =
+                Math.abs(quadAspectRatio(quad) - targetAspect) / targetAspect;
+            if (aspectRatioError > maxAspectRatioError) return;
             const validAgainstExisting = candidates.every((candidate) => {
                 if (!candidate) return false;
 

@@ -1,6 +1,7 @@
 import asyncio
 from io import BytesIO
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
 
@@ -11,6 +12,25 @@ from app.crop_utils import card_image_extension, card_name_from_filename, is_jpe
 
 
 class CropUploadTests(unittest.TestCase):
+    def test_card_dimensions_are_shared_with_outline_detection_and_crop(self):
+        dimensions = Path("static/card_dimensions.js").read_text(encoding="utf-8")
+        worker = Path("static/crop_detection_worker.js").read_text(encoding="utf-8")
+        template = Path("app/templates/crop_cards.html").read_text(encoding="utf-8")
+
+        self.assertIn("const widthMm = 63.5", dimensions)
+        self.assertIn("const heightMm = 88.9", dimensions)
+        self.assertIn("cornerRadiusMm: 3.2", dimensions)
+        self.assertIn("maxDetectionAspectRatioError: 0.12", dimensions)
+        self.assertIn("self.POKEMON_CARD_DIMENSIONS.aspectRatio", worker)
+        self.assertIn("maxAspectRatioError", worker)
+        self.assertIn("if (aspectRatioError > maxAspectRatioError) return", worker)
+        self.assertIn("cropOutputWidthPx", worker)
+        self.assertIn("cropOutputHeightPx", worker)
+        self.assertLess(
+            template.index("card_dimensions.js"),
+            template.index("crop_cards.js"),
+        )
+
     def test_card_name_uses_filename_without_path_or_extension(self):
         self.assertEqual(
             card_name_from_filename(r"C:\cards\Pikachu V.jpg"),
