@@ -2381,6 +2381,7 @@ async def edit_card(
             "display_name": card.display_name,
             "language": card.language,
             "energy_type": card.energy_type,
+            "holo_type": card.holo_type,
             "color": card.color,
             "body_text": card.body_text,
             "extra_name_text": card.extra_name_text,

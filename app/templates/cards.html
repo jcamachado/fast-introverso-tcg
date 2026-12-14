@@ -826,6 +826,7 @@
             data-card-name="{{ card.display_name or card.name }}"
             data-card-original-name="{{ card.name }}"
             data-card-language="{{ card.language or '' }}"
+            data-card-holo-type="{{ card.holo_type or '' }}"
             data-card-collection="{{ card.card_set.name if card.card_set else '' }}"
             data-card-number="{{ card.number or '' }}"
             data-card-set-total="{{ card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' }}"

@@ -456,15 +456,13 @@ function drawGlassAvatar(context, image, initials, x, y, size) {
     context.stroke();
 }
 
-function layoutGridHeader(context, width, header, sideBorderWidth) {
-    const padding = sideBorderWidth + 18;
-    const avatarSize = 128;
-    const textX = padding + avatarSize + 16;
+function layoutGridHeader(context, width, header, sideBorderWidth, scale) {
+    const padding = sideBorderWidth + Math.round(18 * scale);
+    const descriptionFontSize = Math.max(1, Math.round(34 * scale));
+    const avatarSize = Math.max(1, Math.round(98 * scale));
+    const textX = padding + avatarSize + Math.round(16 * scale);
     const horizontalScale = 1.1;
     const textWidth = Math.max(1, (width - textX - padding) / horizontalScale);
-    const descriptionFontSize = Math.round(
-        Math.max(22, Math.min(64, textWidth / 10))
-    );
     const descriptionLineHeight = Math.round(descriptionFontSize * 1.25);
     const descriptionLines = [];
     if (header.description) {
@@ -482,13 +480,17 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     if (header.instagramHandle) details.push(`Instagram: @${header.instagramHandle}`);
     if (header.xHandle) details.push(`X: @${header.xHandle}`);
 
-    context.font = "22px system-ui, 'Trebuchet MS', sans-serif";
+    const detailFontSize = Math.max(24, Math.round(descriptionFontSize * 0.72));
+    const detailLineHeight = Math.round(detailFontSize * 1.3);
+    context.font = `${detailFontSize}px system-ui, 'Trebuchet MS', sans-serif`;
     const detailLines = details.flatMap((detail) =>
         wrapCanvasText(context, detail, textWidth)
     );
     const descriptionHeight = descriptionLines.length * descriptionLineHeight;
-    const detailSpacing = descriptionLines.length && detailLines.length ? 16 : 0;
-    const textHeight = descriptionHeight + detailSpacing + detailLines.length * 30;
+    const detailSpacing = descriptionLines.length && detailLines.length
+        ? Math.round(16 * scale)
+        : 0;
+    const textHeight = descriptionHeight + detailSpacing + detailLines.length * detailLineHeight;
     const headerHeight = padding + Math.max(avatarSize, textHeight) + padding;
 
     return {
@@ -498,6 +500,7 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
         horizontalScale,
         descriptionFontSize,
         descriptionLineHeight,
+        detailSpacing,
         descriptionLines,
         detailLines,
         headerHeight
@@ -529,14 +532,16 @@ function drawGridHeader(context, header, layout, avatar) {
     context.shadowBlur = 2;
     context.shadowOffsetX = 1;
     context.shadowOffsetY = 2;
-    if (layout.descriptionLines.length && layout.detailLines.length) textY += 16;
+    textY += layout.detailSpacing;
 
-    context.font = "22px system-ui, 'Trebuchet MS', sans-serif";
+    const detailFontSize = Math.max(24, Math.round(layout.descriptionFontSize * 0.72));
+    const detailLineHeight = Math.round(detailFontSize * 1.3);
+    context.font = `${detailFontSize}px system-ui, 'Trebuchet MS', sans-serif`;
     context.lineWidth = 1;
     for (const line of layout.detailLines) {
         context.strokeText(line, 0, textY);
         context.fillText(line, 0, textY);
-        textY += 30;
+        textY += detailLineHeight;
     }
     context.shadowColor = "transparent";
     context.shadowBlur = 0;
@@ -557,12 +562,105 @@ function drawGridHeader(context, header, layout, avatar) {
 function createWoodGradient(context, x, width, reverse = false) {
     const gradient = context.createLinearGradient(x, 0, x + width, 0);
     const colors = reverse
-        ? ["#704322", "#a87545", "#59351f"]
-        : ["#59351f", "#a87545", "#704322"];
-    gradient.addColorStop(0, colors[0]);
-    gradient.addColorStop(0.5, colors[1]);
-    gradient.addColorStop(1, colors[2]);
+        ? ["#4c2c19", "#75482b", "#a87343", "#694022", "#b78352", "#58341d", "#402516"]
+        : ["#402516", "#58341d", "#b78352", "#694022", "#a87343", "#75482b", "#4c2c19"];
+    colors.forEach((color, index) => {
+        gradient.addColorStop(index / (colors.length - 1), color);
+    });
     return gradient;
+}
+
+function drawWoodGrain(context, x, y, width, height, horizontal, seed = 0) {
+    const grainLength = horizontal ? width : height;
+    const thickness = horizontal ? height : width;
+    const lineCount = Math.max(4, Math.min(14, Math.round(thickness / 1.8)));
+    const lineWidth = Math.max(0.5, thickness * 0.018);
+
+    context.save();
+    context.beginPath();
+    context.rect(x, y, width, height);
+    context.clip();
+    context.lineCap = "round";
+    for (let index = 0; index < lineCount; index += 1) {
+        const position = thickness * (index + 1) / (lineCount + 1);
+        const phase = (seed + index * 1.37) * 0.83;
+        const amplitude = Math.max(0.55, thickness * (0.055 + (index % 3) * 0.025));
+        const segments = 4;
+        context.beginPath();
+        if (horizontal) context.moveTo(x, y + position);
+        else context.moveTo(x + position, y);
+        for (let segment = 0; segment < segments; segment += 1) {
+            const start = grainLength * segment / segments;
+            const end = grainLength * (segment + 1) / segments;
+            const bend1 = Math.sin(phase + segment * 1.6) * amplitude;
+            const bend2 = Math.cos(phase + segment * 1.9) * amplitude * 0.72;
+            const bend3 = Math.sin(phase + (segment + 1) * 1.35) * amplitude * 0.36;
+            if (horizontal) {
+                context.bezierCurveTo(
+                    x + start + grainLength * 0.035,
+                    y + position + bend1,
+                    x + start + grainLength * 0.19,
+                    y + position + bend2,
+                    x + end,
+                    y + position + bend3
+                );
+            } else {
+                context.bezierCurveTo(
+                    x + position + bend1,
+                    y + start + grainLength * 0.035,
+                    x + position + bend2,
+                    y + start + grainLength * 0.19,
+                    x + position + bend3,
+                    y + end
+                );
+            }
+        }
+        context.lineWidth = lineWidth;
+        context.strokeStyle = index % 4 === 0
+            ? "rgba(43, 23, 12, 0.38)"
+            : index % 2 === 0
+                ? "rgba(77, 42, 21, 0.24)"
+                : "rgba(255, 218, 172, 0.28)";
+        context.stroke();
+    }
+
+    if (thickness >= 8 && grainLength >= 36) {
+        const along = grainLength * (seed % 2 === 0 ? 0.31 : 0.68);
+        const centerX = horizontal ? x + along : x + thickness / 2;
+        const centerY = horizontal ? y + thickness / 2 : y + along;
+        const radiusX = horizontal ? Math.max(4, thickness * 0.72) : Math.max(1.2, thickness * 0.17);
+        const radiusY = horizontal ? Math.max(1.2, thickness * 0.17) : Math.max(4, thickness * 0.72);
+        for (let ring = 0; ring < 5; ring += 1) {
+            context.beginPath();
+            context.ellipse(
+                centerX,
+                centerY,
+                radiusX * (1 - ring * 0.17),
+                radiusY * (1 - ring * 0.12),
+                Math.sin(seed + ring) * 0.12,
+                0,
+                Math.PI * 2
+            );
+            context.lineWidth = lineWidth;
+            context.strokeStyle = ring % 2 === 0
+                ? "rgba(50, 27, 14, 0.34)"
+                : "rgba(255, 220, 170, 0.3)";
+            context.stroke();
+        }
+        context.beginPath();
+        context.ellipse(
+            centerX,
+            centerY,
+            Math.max(0.7, radiusX * 0.12),
+            Math.max(0.7, radiusY * 0.28),
+            Math.sin(seed) * 0.12,
+            0,
+            Math.PI * 2
+        );
+        context.fillStyle = "rgba(49, 26, 13, 0.34)";
+        context.fill();
+    }
+    context.restore();
 }
 
 function drawWoodSideBorders(context, width, height, borderWidth) {
@@ -575,6 +673,16 @@ function drawWoodSideBorders(context, width, height, borderWidth) {
         true
     );
     context.fillRect(width - borderWidth, 0, borderWidth, height);
+    drawWoodGrain(context, 0, 0, borderWidth, height, false, 0);
+    drawWoodGrain(
+        context,
+        width - borderWidth,
+        0,
+        borderWidth,
+        height,
+        false,
+        1
+    );
 
     context.fillStyle = "rgba(255, 225, 180, 0.3)";
     context.fillRect(3, 0, 1, height);
@@ -584,12 +692,56 @@ function drawWoodSideBorders(context, width, height, borderWidth) {
     context.fillRect(width - borderWidth, 0, 1, height);
 }
 
-function drawWoodFrame(context, x, y, width, height, borderWidth) {
+function drawWoodFrameJoints(context, x, y, width, height, borderWidth, scale) {
+    const joints = [
+        [x, y + borderWidth, x + borderWidth, y],
+        [x + width - borderWidth, y, x + width, y + borderWidth],
+        [x + width, y + height - borderWidth, x + width - borderWidth, y + height],
+        [x + borderWidth, y + height, x, y + height - borderWidth]
+    ];
+    context.save();
+    context.lineCap = "round";
+    for (const [x1, y1, x2, y2] of joints) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const length = Math.hypot(dx, dy) || 1;
+        const normalX = -dy / length;
+        const normalY = dx / length;
+
+        context.beginPath();
+        context.moveTo(x1, y1);
+        context.lineTo(x2, y2);
+        context.lineWidth = Math.max(1, scale * 0.9);
+        context.strokeStyle = "rgba(42, 22, 12, 0.64)";
+        context.stroke();
+
+        context.beginPath();
+        context.moveTo(x1 + normalX * scale * 1.7, y1 + normalY * scale * 1.7);
+        context.lineTo(x2 + normalX * scale * 1.7, y2 + normalY * scale * 1.7);
+        context.lineWidth = Math.max(0.6, scale * 0.45);
+        context.strokeStyle = "rgba(255, 220, 174, 0.42)";
+        context.stroke();
+    }
+    context.restore();
+}
+
+function drawWoodFrame(context, x, y, width, height, borderWidth, seed = 0) {
     context.fillStyle = createWoodGradient(context, x, width);
     context.fillRect(x, y, width, borderWidth);
     context.fillRect(x, y + height - borderWidth, width, borderWidth);
+    drawWoodGrain(context, x, y, width, borderWidth, true, seed);
+    drawWoodGrain(
+        context,
+        x,
+        y + height - borderWidth,
+        width,
+        borderWidth,
+        true,
+        seed + 1
+    );
     context.fillStyle = createWoodGradient(context, x, borderWidth);
     context.fillRect(x, y, borderWidth, height);
+    drawWoodGrain(context, x, y, borderWidth, height, false, seed + 2);
     context.fillStyle = createWoodGradient(
         context,
         x + width - borderWidth,
@@ -597,6 +749,24 @@ function drawWoodFrame(context, x, y, width, height, borderWidth) {
         true
     );
     context.fillRect(x + width - borderWidth, y, borderWidth, height);
+    drawWoodGrain(
+        context,
+        x + width - borderWidth,
+        y,
+        borderWidth,
+        height,
+        false,
+        seed + 3
+    );
+    drawWoodFrameJoints(
+        context,
+        x,
+        y,
+        width,
+        height,
+        borderWidth,
+        width / 320
+    );
 }
 
 const gridConditionMarks = {
@@ -614,10 +784,11 @@ function drawGridConditionMark(context, condition, x, y, layout) {
     if (!mark) return;
 
     const scale = layout.cellWidth / 320;
+    const conditionFontSize = gridConditionFontSize(layout);
     const centerX = x + layout.cellWidth / 2;
     const centerY = y + (layout.cardImageHeight || layout.cellHeight) * 0.8;
     context.save();
-    context.font = `bold ${Math.max(12, Math.round(34 * scale))}px Arial, Helvetica, sans-serif`;
+    context.font = `bold ${conditionFontSize}px Arial, Helvetica, sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.lineJoin = "round";
@@ -631,6 +802,10 @@ function drawGridConditionMark(context, condition, x, y, layout) {
     context.fillStyle = mark.fill;
     context.fillText(mark.text, centerX, centerY);
     context.restore();
+}
+
+function gridConditionFontSize(layout) {
+    return Math.max(12, Math.round(34 * (layout.cellWidth / 320)));
 }
 
 function fitGridText(context, text, maxWidth) {
@@ -693,14 +868,13 @@ function drawGridCardDetails(context, card, x, y, layout) {
         fontSize,
         bold: false
     });
-    if (card.condition) {
+    if (card.holoType) {
         details.push({
-            text: `${gridLanguage === "en" ? "Condition" : "Condição"}: ${card.condition}`,
-            fontSize: Math.max(12, Math.round(16 * scale)),
-            bold: true
+            text: `Holo: ${card.holoType}`,
+            fontSize,
+            bold: false
         });
     }
-
     context.save();
     context.textAlign = "left";
     context.textBaseline = "top";
@@ -738,9 +912,9 @@ function drawGoldPlaque(context, x, y, width, height, scale) {
     if (plaqueWidth <= 0 || plaqueHeight <= 0) return;
 
     context.save();
-    context.shadowColor = "rgba(48, 29, 8, 0.42)";
-    context.shadowBlur = Math.max(2, Math.round(5 * scale));
-    context.shadowOffsetY = Math.max(1, Math.round(2 * scale));
+    context.shadowColor = "rgba(48, 29, 8, 0.16)";
+    context.shadowBlur = Math.max(1, Math.round(2 * scale));
+    context.shadowOffsetY = Math.max(0.5, Math.round(scale));
     const tracePlaque = () => {
         context.beginPath();
         if (typeof context.roundRect === "function") {
@@ -756,17 +930,49 @@ function drawGoldPlaque(context, x, y, width, height, scale) {
         }
     };
     const gold = context.createLinearGradient(0, plaqueY, 0, plaqueY + plaqueHeight);
-    gold.addColorStop(0, "#fff1a8");
-    gold.addColorStop(0.18, "#d5a83b");
-    gold.addColorStop(0.48, "#ffec91");
-    gold.addColorStop(0.72, "#bf8b24");
-    gold.addColorStop(1, "#f5d875");
+    gold.addColorStop(0, "#e8d18c");
+    gold.addColorStop(0.28, "#ddc274");
+    gold.addColorStop(0.58, "#e5ce87");
+    gold.addColorStop(1, "#d5b86b");
     tracePlaque();
     context.fillStyle = gold;
     context.fill();
+    context.save();
+    tracePlaque();
+    context.clip();
+    const sheen = context.createLinearGradient(
+        plaqueX,
+        plaqueY,
+        plaqueX + plaqueWidth * 0.82,
+        plaqueY + plaqueHeight * 0.72
+    );
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+    sheen.addColorStop(0.28, "rgba(255, 255, 255, 0.08)");
+    sheen.addColorStop(0.62, "rgba(255, 255, 255, 0.025)");
+    sheen.addColorStop(1, "rgba(255, 255, 255, 0)");
+    context.fillStyle = sheen;
+    context.fillRect(plaqueX, plaqueY, plaqueWidth, plaqueHeight);
+
+    context.globalCompositeOperation = "screen";
+    const highlightX = plaqueX + plaqueWidth * 0.32;
+    const highlightY = plaqueY + plaqueHeight * 0.16;
+    const specular = context.createRadialGradient(
+        highlightX,
+        highlightY,
+        0,
+        highlightX,
+        highlightY,
+        plaqueWidth * 0.7
+    );
+    specular.addColorStop(0, "rgba(255, 255, 255, 0.16)");
+    specular.addColorStop(0.28, "rgba(255, 255, 255, 0.07)");
+    specular.addColorStop(1, "rgba(255, 255, 255, 0)");
+    context.fillStyle = specular;
+    context.fillRect(plaqueX, plaqueY, plaqueWidth, plaqueHeight);
+    context.restore();
     context.shadowColor = "transparent";
-    context.lineWidth = Math.max(2, Math.round(3 * scale));
-    context.strokeStyle = "#56370d";
+    context.lineWidth = Math.max(1, Math.round(1.5 * scale));
+    context.strokeStyle = "rgba(91, 67, 25, 0.82)";
     context.stroke();
 
     const innerInset = Math.max(3, Math.round(5 * scale));
@@ -788,27 +994,19 @@ function drawGoldPlaque(context, x, y, width, height, scale) {
         );
     }
     context.lineWidth = Math.max(1, Math.round(scale));
-    context.strokeStyle = "rgba(255, 249, 207, 0.88)";
+    context.strokeStyle = "rgba(119, 88, 31, 0.62)";
     context.stroke();
 
-    const rivetRadius = Math.max(1.5, 2.2 * scale);
+    const rivetRadius = Math.max(1.2, 1.7 * scale);
     for (const rivetX of [plaqueX + innerInset + rivetRadius, plaqueX + plaqueWidth - innerInset - rivetRadius]) {
         for (const rivetY of [plaqueY + innerInset + rivetRadius, plaqueY + plaqueHeight - innerInset - rivetRadius]) {
-            const rivet = context.createRadialGradient(
-                rivetX - rivetRadius / 3,
-                rivetY - rivetRadius / 3,
-                0,
-                rivetX,
-                rivetY,
-                rivetRadius
-            );
-            rivet.addColorStop(0, "#fff7c7");
-            rivet.addColorStop(0.55, "#a8751d");
-            rivet.addColorStop(1, "#50320a");
             context.beginPath();
             context.arc(rivetX, rivetY, rivetRadius, 0, Math.PI * 2);
-            context.fillStyle = rivet;
+            context.fillStyle = "rgba(107, 78, 28, 0.72)";
             context.fill();
+            context.lineWidth = Math.max(1, scale * 0.55);
+            context.strokeStyle = "rgba(255, 239, 185, 0.55)";
+            context.stroke();
         }
     }
     context.restore();
@@ -873,7 +1071,8 @@ function drawGridCard(context, card, index, layout) {
         y,
         layout.cellWidth,
         cardImageHeight,
-        layout.cardBorderWidth
+        layout.cardBorderWidth,
+        index
     );
     context.restore();
     if (layout.showCardDetails) {
@@ -901,8 +1100,10 @@ function drawGridCard(context, card, index, layout) {
         );
         context.restore();
     } else {
+        const conditionFontSize = gridConditionFontSize(layout);
+        const overlaySize = Math.round(conditionFontSize * 0.9);
         const portraitSize = Math.min(
-            52,
+            overlaySize,
             layout.cellWidth - 2 * layout.cardBorderWidth - 8,
             cardImageHeight - 2 * layout.cardBorderWidth - 8
         );
@@ -927,15 +1128,15 @@ function drawGridCard(context, card, index, layout) {
 
         if (card.quantity > 1) {
             context.save();
-            context.font = `bold ${Math.round(portraitSize * 0.68)}px system-ui, 'Trebuchet MS', sans-serif`;
+            context.font = `bold ${overlaySize}px system-ui, 'Trebuchet MS', sans-serif`;
             context.textAlign = "center";
             context.textBaseline = "top";
             context.lineJoin = "round";
-            context.lineWidth = 4;
+            context.lineWidth = Math.max(2, Math.round(conditionFontSize * 0.1));
             context.strokeStyle = "#ffffff";
             context.shadowColor = "rgba(17, 24, 39, 0.72)";
-            context.shadowBlur = 3;
-            context.shadowOffsetY = 3;
+            context.shadowBlur = Math.max(2, Math.round(conditionFontSize * 0.08));
+            context.shadowOffsetY = Math.max(2, Math.round(conditionFontSize * 0.08));
             context.strokeText(
                 `x${card.quantity}`,
                 watermarkX + portraitSize / 2,
@@ -963,13 +1164,12 @@ function createGridCanvas(
 ) {
     const columns = Math.ceil(Math.sqrt(cardCount));
     const rows = Math.ceil(cardCount / columns);
-    const gap = 16;
+    const gap = 24;
     const sideBorderWidth = 9;
-    const cardBorderWidth = 6;
     const maxDimension = 16_000;
     const maxCanvasPixels = 60_000_000;
     const cardHeightRatio = 1.4;
-    const detailsHeightRatio = showCardDetails ? 140 / 320 : 0;
+    const detailsHeightRatio = showCardDetails ? 122 / 320 : 0;
     const cellHeightRatio = cardHeightRatio + detailsHeightRatio;
     const targetCellWidth = Math.min(4096, Math.max(320, ...sourceCellWidths));
     let cellWidth = Math.floor(Math.min(
@@ -1000,7 +1200,8 @@ function createGridCanvas(
             context,
             canvas.width,
             styledHeader,
-            sideBorderWidth
+            sideBorderWidth,
+            cellWidth / 320
         );
         const cardImageHeight = Math.round(cellWidth * cardHeightRatio);
         const detailsHeight = Math.round(cellWidth * detailsHeightRatio);
@@ -1054,10 +1255,10 @@ function createGridCanvas(
         cellWidth,
         cellHeight,
         cardImageHeight: Math.round(cellWidth * cardHeightRatio),
+        cardBorderWidth: Math.max(1, Math.round(15 * cellWidth / 320)),
         showCardDetails,
         gap,
         sideBorderWidth,
-        cardBorderWidth,
         cardGridOffsetX,
         headerHeight,
         groupColor,
@@ -1179,6 +1380,7 @@ async function downloadSelectedGrid() {
                 element.dataset.cardNumber,
                 element.dataset.cardSetTotal
             ),
+            holoType: element.dataset.cardHoloType || "",
             price: Number(element.dataset.cardValue),
             quantity: Number(element.dataset.cardQuantity),
             condition: element.dataset.cardCondition,
@@ -1238,6 +1440,7 @@ async function downloadSelectedGrid() {
                         name: card.name,
                         displayName: card.displayName,
                         number: card.number,
+                        holoType: card.holoType,
                         price: card.price,
                         image: cardImages[index],
                         quantity: card.quantity,
@@ -1398,6 +1601,7 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.dataset.cardName = displayName;
     cardElement.dataset.cardOriginalName = updatedCard.name;
     cardElement.dataset.cardLanguage = updatedCard.language || "";
+    cardElement.dataset.cardHoloType = updatedCard.holo_type || "";
     cardElement.dataset.cardCollection = updatedCard.collection_name || "";
     cardElement.dataset.cardNumber = updatedCard.number || "";
     cardElement.dataset.cardSetTotal = updatedCard.set_display_total ?? "";
