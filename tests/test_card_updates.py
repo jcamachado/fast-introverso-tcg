@@ -7,8 +7,10 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.card_updates import (
+    CardNameUpdate,
     CardQuantityUpdate,
     CardValueUpdate,
+    persist_card_name,
     persist_card_quantity,
     persist_card_value,
 )
@@ -23,6 +25,43 @@ class CardUpdateTests(unittest.TestCase):
 
     def test_quantity_zero_is_valid(self):
         self.assertEqual(CardQuantityUpdate(quantity=0).quantity, 0)
+
+    def test_card_name_payload_rejects_empty_or_long_values(self):
+        with self.assertRaises(ValidationError):
+            CardNameUpdate(name="")
+        with self.assertRaises(ValidationError):
+            CardNameUpdate(name="x" * 101)
+
+    def test_card_name_update_fills_display_name_when_empty(self):
+        card = SimpleNamespace(name="Old Name", display_name=None)
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(scalar_one_or_none=lambda: card)
+            ),
+            commit=AsyncMock(),
+        )
+
+        result = asyncio.run(persist_card_name(db, 12, "owner-uuid", " New Name "))
+
+        self.assertEqual(result, {"name": "New Name", "display_name": "New Name"})
+        self.assertEqual(card.name, "New Name")
+        self.assertEqual(card.display_name, "New Name")
+        db.commit.assert_awaited_once()
+
+    def test_card_name_update_preserves_existing_display_name(self):
+        card = SimpleNamespace(name="Old Name", display_name="Display Label")
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(scalar_one_or_none=lambda: card)
+            ),
+            commit=AsyncMock(),
+        )
+
+        result = asyncio.run(persist_card_name(db, 12, "owner-uuid", "New Name"))
+
+        self.assertEqual(result, {"name": "New Name", "display_name": "Display Label"})
+        self.assertEqual(card.name, "New Name")
+        self.assertEqual(card.display_name, "Display Label")
 
     def test_quantity_update_is_persisted_for_the_owner(self):
         card = SimpleNamespace(quantity=1)

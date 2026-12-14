@@ -50,8 +50,10 @@ from app.pokedex import (
     pokemon_ids_in_name,
 )
 from app.card_updates import (
+    CardNameUpdate,
     CardQuantityUpdate,
     CardValueUpdate,
+    persist_card_name,
     persist_card_quantity,
     persist_card_value,
 )
@@ -2117,6 +2119,21 @@ async def update_card_quantity(
         card_id,
         current_user.id,
         update.quantity,
+    )
+
+
+@cards_router.patch("/api/cards/{card_id}/name")
+async def update_card_name(
+    card_id: int,
+    update: CardNameUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return await persist_card_name(
+        db,
+        card_id,
+        current_user.id,
+        update.name,
     )
 
 

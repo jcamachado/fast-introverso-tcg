@@ -137,7 +137,7 @@
     .card-item {
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 0.75rem;
+        padding: 0.65rem;
         background: var(--surface);
         cursor: pointer;
         transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -157,12 +157,44 @@
         overflow-wrap: anywhere;
     }
 
+    .card-title-edit-input {
+        width: 100%;
+        min-width: 0;
+        padding: 0.1rem 0.25rem;
+        border: 1px solid transparent;
+        border-radius: 0.25rem;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        line-height: inherit;
+        outline: none;
+        transition: border-color 0.12s ease, background-color 0.12s ease,
+            box-shadow 0.12s ease;
+    }
+
+    .card-title-edit-input:hover,
+    .card-title-edit-input:focus {
+        border-color: rgba(49, 87, 213, 0.45);
+        background: #fff;
+        box-shadow: 0 0 0 2px rgba(49, 87, 213, 0.1);
+    }
+
     .card-heading-row {
         display: flex;
         align-items: flex-start;
         justify-content: space-between;
         gap: 0.45rem;
-        margin: 0.65rem 0 0.45rem;
+        margin: 0.45rem 0 0.35rem;
+    }
+
+    .card-heading-energy-types .energy-type-icon {
+        width: 1.25rem;
+        height: 1.25rem;
+    }
+
+    .card-heading-energy-types .energy-type-icon-rainbow {
+        width: 1rem;
+        height: 1rem;
     }
 
     .card-heading-badges {
@@ -213,13 +245,66 @@
     }
 
     .card-item p {
-        margin-bottom: 0.3rem;
+        margin-bottom: 0.2rem;
+    }
+
+    .card-set-number-row {
+        display: flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        margin-bottom: 0.25rem;
+    }
+
+    .card-set-number-row p {
+        flex: 0 1 auto;
+        min-width: 0;
+        margin-bottom: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .card-set-number-row p:first-child {
+        flex: 1 1 auto;
+    }
+
+    .card-quantity-value-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 0.25rem 0.4rem;
+    }
+
+    .card-quantity-value-group {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        min-width: 0;
+    }
+
+    .card-quantity-value-group .form-label {
+        margin-bottom: 0;
+    }
+
+    .card-quantity-value-group .card-inline-status {
+        flex-basis: 100%;
+    }
+
+    .card-value-controls .card-inline-status {
+        flex: 0 1 auto;
+        flex-basis: auto;
+        white-space: nowrap;
+    }
+
+    .card-quantity-value-row .card-value-controls {
+        flex-wrap: wrap;
     }
 
     .card-item > img,
     .card-item > .placeholder {
         width: 100%;
-        height: 240px;
+        height: 210px;
         object-fit: contain;
         background: #f4f6fb;
     }
@@ -235,7 +320,7 @@
         align-items: center;
         justify-content: flex-end;
         gap: 0.35rem;
-        margin-bottom: 0.35rem;
+        margin-bottom: 0.25rem;
     }
 
     .card-item .select-checkbox {
@@ -312,18 +397,43 @@
         gap: 0.35rem;
     }
 
-    .card-quantity-controls .btn {
-        width: 2rem;
-        padding-inline: 0;
+    .card-quantity-controls .card-quantity-step-btn {
+        display: inline-grid;
+        width: 1.75rem;
+        height: 1.75rem;
+        padding: 0;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1;
+        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15);
+        transition: transform 0.1s ease;
+    }
+
+    .card-quantity-controls .card-quantity-step-btn:active {
+        transform: scale(0.92);
     }
 
     .card-value-input {
         min-width: 0;
-        max-width: 9rem;
+        max-width: 5rem;
+    }
+
+    .card-value-confirm-btn {
+        display: inline-grid;
+        width: 1.65rem;
+        height: 1.65rem;
+        flex: 0 0 1.65rem;
+        padding: 0;
+        place-items: center;
+        border-radius: 50%;
+        line-height: 1;
     }
 
     .card-inline-status {
-        min-height: 1.25rem;
+        min-height: 0;
+        line-height: 1.1;
     }
 
     .card-inline-status.is-saved {
@@ -883,10 +993,23 @@
             {% endif %}
             
             <div class="card-heading-row">
-                <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none" data-card-title>{{ card.display_name or card.name }}</a></h3>
+                <h3>
+                    <input
+                        type="text"
+                        class="card-title-edit-input"
+                        data-card-name-edit
+                        value="{{ card.name }}"
+                        maxlength="100"
+                        aria-label="Edit card name"
+                    >
+                </h3>
                 <div class="card-heading-badges">
                     <span class="badge text-bg-secondary" data-card-type-badge>
                         {{ 'Pokémon' if card.card_type == 'pokemon' else card.card_type|title }}
+                    </span>
+                    <span class="energy-type-icons card-heading-energy-types" data-card-energy-types>
+                        {% set energy_type_values = card.energy_types or [] %}
+                        {% include "_energy_type_icons.html" %}
                     </span>
                     <span
                         class="card-language-tag"
@@ -912,44 +1035,45 @@
                     </span>
                 </div>
             </div>
-            <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
-            <p><strong>Number:</strong> <span data-card-field="number">{% if card.number and card.card_set and card.card_set.display_card_total is not none %}{{ card.number }}/{{ card.card_set.display_card_total }}{% else %}{{ card.number or 'N/A' }}{% endif %}</span></p>
-            <p
-                data-card-energy-row
-                {% if not card.energy_types %}hidden{% endif %}
-            >
-                <strong>Energy:</strong>
-                <span data-card-energy-types>
-                    {% set energy_type_values = card.energy_types or [] %}
-                    {% include "_energy_type_icons.html" %}
-                </span>
-            </p>
-            <div class="mb-2">
-                <strong>Quantity:</strong>
-                <div class="card-quantity-controls mt-1">
-                    <button class="btn btn-sm btn-outline-secondary" type="button" data-quantity-step="-1" aria-label="Subtract one">−</button>
-                    <span data-card-quantity>{{ card.quantity }}</span>
-                    <button class="btn btn-sm btn-outline-secondary" type="button" data-quantity-step="1" aria-label="Add one">+</button>
-                </div>
-                <div class="card-inline-status small text-muted" data-quantity-status aria-live="polite"></div>
+            <div class="card-set-number-row">
+                <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
+                <p><strong>Number:</strong> <span data-card-field="number">{% if card.number and card.card_set and card.card_set.display_card_total is not none %}{{ card.number }}/{{ card.card_set.display_card_total }}{% else %}{{ card.number or 'N/A' }}{% endif %}</span></p>
             </div>
-            <div class="mb-2">
-                <label class="form-label mb-1" for="card-value-{{ card.id }}">Value (R$)</label>
-                <div class="card-value-controls">
-                    <span>R$</span>
-                    <input
-                        id="card-value-{{ card.id }}"
-                        class="form-control form-control-sm card-value-input"
-                        type="text"
-                        inputmode="decimal"
-                        value="{{ '%.2f'|format(card.value) }}"
-                        data-saved-value="{{ card.value }}"
-                        data-card-value
-                        aria-label="Card value in Brazilian reais"
-                    >
-                    <button class="btn btn-sm btn-outline-primary" type="button" data-value-save hidden>Confirm</button>
+            <div class="card-quantity-value-row">
+                <div class="card-quantity-value-group">
+                    <strong>Quantity:</strong>
+                    <div class="card-quantity-controls">
+                        <button class="btn btn-sm btn-outline-secondary card-quantity-step-btn" type="button" data-quantity-step="-1" aria-label="Decrease quantity">−</button>
+                        <span data-card-quantity>{{ card.quantity }}</span>
+                        <button class="btn btn-sm btn-outline-secondary card-quantity-step-btn" type="button" data-quantity-step="1" aria-label="Increase quantity">+</button>
+                    </div>
+                    <div class="card-inline-status small text-muted" data-quantity-status aria-live="polite"></div>
                 </div>
-                <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
+                <div class="card-quantity-value-group">
+                    <label class="form-label" for="card-value-{{ card.id }}">Value</label>
+                    <div class="card-value-controls">
+                        <span>R$</span>
+                        <input
+                            id="card-value-{{ card.id }}"
+                            class="form-control form-control-sm card-value-input"
+                            type="text"
+                            inputmode="decimal"
+                            value="{{ '%.2f'|format(card.value) }}"
+                            data-saved-value="{{ card.value }}"
+                            data-card-value
+                            aria-label="Card value in Brazilian reais"
+                        >
+                        <button
+                            class="btn btn-sm btn-outline-primary card-value-confirm-btn"
+                            type="button"
+                            data-value-save
+                            aria-label="Save value"
+                            title="Save value"
+                            hidden
+                        ><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                        <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
+                    </div>
+                </div>
             </div>
         </div>
         {% endfor %}

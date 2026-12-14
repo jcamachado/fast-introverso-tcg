@@ -32,6 +32,9 @@ function setInlineStatus(status, message, saved = false) {
 
 document.querySelectorAll(".card-item").forEach((card) => {
     let cardId = card.dataset.id;
+    const nameInput = card.querySelector("[data-card-name-edit]");
+    let originalName = card.dataset.cardOriginalName || nameInput?.value || "";
+    let nameSaving = false;
     const quantity = card.querySelector("[data-card-quantity]");
     const quantityButtons = Array.from(card.querySelectorAll("[data-quantity-step]"));
     const quantityStatus = card.querySelector("[data-quantity-status]");
@@ -42,6 +45,65 @@ document.querySelectorAll(".card-item").forEach((card) => {
     let valueDirty = false;
     let quantitySaving = false;
     let valueSaving = false;
+
+    async function saveCardName() {
+        const name = nameInput.value.trim();
+        if (nameSaving) return;
+        if (!name) {
+            nameInput.setCustomValidity("Card name cannot be blank.");
+            nameInput.reportValidity();
+            return;
+        }
+        if (name === originalName) {
+            nameInput.value = originalName;
+            nameInput.setCustomValidity("");
+            return;
+        }
+
+        nameSaving = true;
+        nameInput.disabled = true;
+        try {
+            const response = await fetch(`/api/cards/${cardId}/name`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name })
+            });
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.detail || "Could not update card name.");
+            }
+
+            originalName = result.name;
+            card.dataset.cardOriginalName = result.name;
+            card.dataset.cardName = result.display_name || result.name;
+            nameInput.value = result.name;
+            nameInput.setCustomValidity("");
+        } catch (error) {
+            nameInput.setCustomValidity(error.message);
+            nameInput.reportValidity();
+            nameInput.focus();
+        } finally {
+            nameSaving = false;
+            nameInput.disabled = false;
+        }
+    }
+
+    if (nameInput) {
+        nameInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                void saveCardName();
+                nameInput.blur();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                nameInput.value = originalName;
+                nameInput.setCustomValidity("");
+                nameInput.blur();
+            }
+        });
+        nameInput.addEventListener("blur", saveCardName);
+        nameInput.addEventListener("input", () => nameInput.setCustomValidity(""));
+    }
 
     function formatValueInput() {
         const parsed = Number(valueInput.dataset.savedValue);

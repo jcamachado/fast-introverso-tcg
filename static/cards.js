@@ -1260,8 +1260,6 @@ function updateCardListItem(cardElement, updatedCard) {
     const updatedEnergyTypes = (updatedCard.energy_types || [])
         .filter((energyType) => typeof energyType === "string");
     cardElement.dataset.cardEnergyTypes = updatedEnergyTypes.join(",");
-    const energyRow = cardElement.querySelector("[data-card-energy-row]");
-    if (energyRow) energyRow.hidden = !updatedEnergyTypes.length;
     const energyIcons = cardElement.querySelector("[data-card-energy-types]");
     if (energyIcons) renderCardEnergyIcons(energyIcons, updatedEnergyTypes);
     cardElement.dataset.cardCollection = updatedCard.collection_name || "";
@@ -1281,9 +1279,8 @@ function updateCardListItem(cardElement, updatedCard) {
                 + updatedCard.card_type.slice(1);
     }
 
-    const title = cardElement.querySelector("[data-card-title]");
-    title.textContent = displayName;
-    title.href = `/cards/${updatedId}`;
+    const nameInput = cardElement.querySelector("[data-card-name-edit]");
+    if (nameInput) nameInput.value = updatedCard.name;
     const checkbox = cardElement.querySelector(".select-checkbox");
     checkbox.dataset.id = updatedId;
     checkbox.setAttribute("aria-label", `Select ${displayName}`);
