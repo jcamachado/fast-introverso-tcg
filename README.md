@@ -28,6 +28,7 @@ From the repository root:
 python3 -m venv venv
 source venv/bin/activate
 python -m pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
@@ -36,8 +37,23 @@ Open <http://127.0.0.1:8000>. On Windows, activate the environment with
 
 The app loads `.env` automatically. Set `DATABASE_URL` there to select a
 database; without it, the app uses the local SQLite database
-`sqlite+aiosqlite:///./tcg.db`. Application startup creates missing tables and
-adds supported missing columns.
+`sqlite+aiosqlite:///./tcg.db`. Run `alembic upgrade head` before starting the
+app when creating a new database.
+
+### Existing databases
+
+Databases that have already been initialized by the pre-Alembic app have had
+their schema changes applied during startup. Back up the database, then record
+the initial Alembic baseline without changing its schema:
+
+```bash
+alembic stamp head
+```
+
+The initial baseline refuses to run as an upgrade against an existing
+application schema to avoid colliding with user tables. For a database that
+has not completed the previous startup migrations, first bring it up to that
+schema with the previous app release; do not stamp an older schema.
 
 ## Useful commands
 
@@ -56,8 +72,8 @@ python -m scripts.backfill_color_values
 
 The backfill only processes cards without a color profile. It reads card images
 from `static/` and commits updates in batches.
-Start the app once before backfilling an existing database so startup can add
-the new `color_value` column.
+Apply Alembic migrations before running the backfill so the `color_value`
+column exists.
 Use `--recalculate` to recompute every card that has an image, replacing
 existing profiles:
 
@@ -68,8 +84,9 @@ python -m scripts.backfill_color_values --recalculate
 
 ## Project layout
 
-- `app/main.py` — FastAPI routes, database startup, and card workflows.
+- `app/main.py` — FastAPI routes, catalog seeding, and card workflows.
 - `app/models.py` — SQLAlchemy models.
+- `alembic/` — versioned database schema migrations.
 - `app/templates/` — server-rendered pages.
 - `app/card_metadata.py` — card metadata validation and image color profiles.
 - `app/grid_renderer.py` — backend card-grid image renderer.

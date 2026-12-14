@@ -1,26 +1,40 @@
 import asyncio
 from logging.config import fileConfig
 
-from sqlalchemy import pool
+from sqlalchemy import Integer, String, pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 
+from app.database import Base, DATABASE_URL
+import app.models  # Ensure every mapped table is registered on Base.metadata.
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# add your model's MetaData object here
-# for 'autogenerate' support
-# from myapp import mymodel
-# target_metadata = mymodel.Base.metadata
-target_metadata = None
+target_metadata = Base.metadata
+
+
+def compare_column_type(context, inspected_column, metadata_column, inspected_type, metadata_type):
+    # SQLite accepts the newer string rarity labels in its legacy INTEGER-affinity
+    # column. The startup-era migration intentionally did not rebuild that table.
+    if (
+        context.dialect.name == "sqlite"
+        and inspected_column.table.name == "cards"
+        and inspected_column.name == "rarity"
+        and isinstance(inspected_type, Integer)
+        and isinstance(metadata_type, String)
+    ):
+        return False
+    return None
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -46,6 +60,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        compare_type=compare_column_type,
+        compare_server_default=True,
     )
 
     with context.begin_transaction():
@@ -53,7 +69,13 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=compare_column_type,
+        compare_server_default=True,
+        render_as_batch=connection.dialect.name == "sqlite",
+    )
 
     with context.begin_transaction():
         context.run_migrations()
