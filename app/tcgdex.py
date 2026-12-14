@@ -64,6 +64,8 @@ def serialize_card_details(card) -> dict:
         "name": card.name,
         "variant": ", ".join(variants),
         "collection_name": card.set.name,
+        "set_name": card.set.name,
+        "set_code": card.set.id,
         "number": card.id,
         "collection_number": f"{card.localId}/{card.set.cardCount.total}",
         "image_url": card.get_image_url("high", "jpg"),

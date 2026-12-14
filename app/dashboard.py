@@ -1,6 +1,7 @@
 # app/dashboard.py
 from fastadmin import DashboardWidgetAdmin, register
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from app.models import User, Card
 
 @register
@@ -28,6 +29,7 @@ class RecentCardsWidget(DashboardWidgetAdmin):
     async def get_context(self, request, session):
         result = await session.execute(
             select(Card)
+            .options(selectinload(Card.card_set))
             .order_by(Card.created_at.desc())
             .limit(5)
         )
@@ -36,7 +38,10 @@ class RecentCardsWidget(DashboardWidgetAdmin):
         return {
             "items": [
                 {
-                    "title": f"{card.name} ({card.collection_name or 'No Set'})",
+                    "title": (
+                        f"{card.name} "
+                        f"({card.card_set.name if card.card_set else 'No Set'})"
+                    ),
                     "subtitle": f"Added by User #{card.owner_id}",
                     "icon": "fa-id-card"
                 }

@@ -32,9 +32,9 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
             "name display_name language pokedex_id evolution_line_id "
             "evolution_line_position condition artist is_ex is_big_ex is_mega "
             "is_v is_vmax is_vstar is_delta_species is_team_rocket is_shiny "
-            "is_radiant set_code is_dark is_light release_year stamp holo_type "
+            "is_radiant is_dark is_light stamp holo_type "
             "card_owner_id energy_types color_value extra_text_name rarity hp "
-            "level origin_region group_id variant collection_name number "
+            "level origin_region group_id variant card_set number "
             "collection_number quantity value extra_data picture_path updated_at"
         ).split()
         card = SimpleNamespace(

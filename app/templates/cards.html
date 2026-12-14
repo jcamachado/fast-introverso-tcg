@@ -745,7 +745,7 @@
             data-card-original-name="{{ card.name }}"
             data-card-language="{{ card.language or '' }}"
             data-card-variant="{{ card.variant or '' }}"
-            data-card-collection="{{ card.collection_name or '' }}"
+            data-card-collection="{{ card.card_set.name if card.card_set else '' }}"
             data-card-number="{{ card.number or '' }}"
             data-card-collection-number="{{ card.collection_number or '' }}"
             data-card-quantity="{{ card.quantity }}"
@@ -801,7 +801,7 @@
             
             <h3><a href="/cards/{{ card.id }}" class="link-dark text-decoration-none" data-card-title>{{ card.display_name or card.name }}</a></h3>
             <p><strong>Variant:</strong> <span data-card-field="variant">{{ card.variant or 'N/A' }}</span></p>
-            <p><strong>Collection:</strong> <span data-card-field="collection">{{ card.collection_name or 'N/A' }}</span></p>
+            <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
             <p><strong>Number:</strong> <span data-card-field="number">{{ card.number or 'N/A' }}</span></p>
             <p><strong>Language:</strong> <span data-card-field="language">{{ card.language or 'N/A' }}</span></p>
             <div class="mb-2">

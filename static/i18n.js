@@ -68,6 +68,8 @@ const englishToPortuguese = {
     "Current Picture:": "Imagem atual:",
     "Variant:": "Variante:",
     "Collection:": "Coleção:",
+    "Set": "Conjunto",
+    "Set:": "Conjunto:",
     "Number:": "Número:",
     "Quantity:": "Quantidade:",
     "Value:": "Valor:",

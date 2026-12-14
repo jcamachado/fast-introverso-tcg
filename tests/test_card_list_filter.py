@@ -58,6 +58,30 @@ class CardListFilterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context["sort_by"], "price")
         self.assertEqual(context["sort_order"], "desc")
 
+    async def test_collection_sort_uses_the_associated_card_set(self):
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: [])
+                )
+            )
+        )
+        with patch.object(
+            main, "list_user_card_groups", new=AsyncMock(return_value=[])
+        ), patch.object(
+            main, "get_owned_card_group", new=AsyncMock(return_value=None)
+        ), patch.object(main.templates, "TemplateResponse", return_value="response"):
+            await main.list_cards(
+                request=object(),
+                sort_by="collection",
+                db=db,
+                current_user=SimpleNamespace(id=42),
+            )
+
+        query = str(db.execute.await_args.args[0])
+        self.assertIn("LEFT OUTER JOIN card_sets", query)
+        self.assertIn("card_sets.name ASC", query)
+
     async def test_color_sort_loads_cards_before_computing_proximity(self):
         db = SimpleNamespace(
             execute=AsyncMock(

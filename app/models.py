@@ -64,6 +64,25 @@ class CardGroup(Base):
     owner = relationship("User", back_populates="card_groups")
     cards = relationship("Card", back_populates="group", passive_deletes=True)
 
+
+class CardSet(Base):
+    __tablename__ = "card_sets"
+    __table_args__ = (
+        UniqueConstraint("code", "language", name="uq_card_sets_code_language"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    code = Column(String(30), nullable=True)
+    language = Column(String(30), nullable=True)
+    display_card_total = Column(Integer, nullable=True)
+    real_card_total = Column(Integer, nullable=True)
+    release_year = Column(Integer, nullable=True)
+    list_of_images = Column(JSON, nullable=True, default=list)
+
+    cards = relationship("Card", back_populates="card_set")
+
+
 class Card(Base):
     __tablename__ = "cards"
     
@@ -72,7 +91,6 @@ class Card(Base):
     display_name = Column(String(100), nullable=True)
     language = Column(String(30), nullable=True)
     variant = Column(String(50), nullable=True)
-    collection_name = Column(String(50), nullable=True)
     number = Column(String(20), nullable=True)
     collection_number = Column(String(20), nullable=True)
     pokedex_id = Column(Integer, nullable=True)
@@ -90,10 +108,8 @@ class Card(Base):
     is_team_rocket = Column(Boolean, nullable=False, default=False, server_default=false())
     is_shiny = Column(Boolean, nullable=False, default=False, server_default=false())
     is_radiant = Column(Boolean, nullable=False, default=False, server_default=false())
-    set_code = Column(String(30), nullable=True)
     is_dark = Column(Boolean, nullable=False, default=False, server_default=false())
     is_light = Column(Boolean, nullable=False, default=False, server_default=false())
-    release_year = Column(Integer, nullable=True)
     stamp = Column(String(50), nullable=True)
     holo_type = Column(String(50), nullable=True, default=None)
     card_owner_id = Column(Integer, nullable=True)
@@ -113,6 +129,12 @@ class Card(Base):
     
     # Foreign Keys
     owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    card_set_id = Column(
+        Integer,
+        ForeignKey("card_sets.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     group_id = Column(
         Integer,
         ForeignKey("card_groups.id", ondelete="SET NULL"),
@@ -121,6 +143,7 @@ class Card(Base):
     
     # Relationships
     owner = relationship("User", back_populates="cards")
+    card_set = relationship("CardSet", back_populates="cards")
     group = relationship("CardGroup", back_populates="cards")
 
     @validates("energy_types")

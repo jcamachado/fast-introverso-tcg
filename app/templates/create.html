@@ -106,7 +106,7 @@
         </div>
 
         <div class="mb-3">
-            <label class="form-label">Collection Name</label>
+            <label class="form-label">Set name</label>
             <input
                 type="text"
                 name="collection_name"
@@ -307,7 +307,7 @@
     let previewUrl = null;
 
     function clearMatchedCard() {
-        for (const field of ["name", "variant", "collection_name", "number", "collection_number", "extra_data"]) {
+        for (const field of ["name", "variant", "collection_name", "set_code", "release_year", "number", "collection_number", "extra_data"]) {
             document.querySelector(`[name="${field}"]`).value = "";
         }
     }
@@ -322,6 +322,7 @@
             document.querySelector('[name="name"]').value = card.name;
             document.querySelector('[name="variant"]').value = card.variant;
             document.querySelector('[name="collection_name"]').value = card.collection_name;
+            document.querySelector('[name="set_code"]').value = card.set_code;
             document.querySelector('[name="number"]').value = card.number;
             document.querySelector('[name="collection_number"]').value = card.collection_number;
             document.querySelector('[name="extra_data"]').value = JSON.stringify(card.extra_data, null, 2);

@@ -342,6 +342,19 @@ def _safe_rgb(color: Optional[str], fallback: str) -> Tuple[int, int, int]:
         return ImageColor.getrgb(fallback)[:3]
 
 
+def _draw_backdrop(image: Image.Image) -> None:
+    top = (244, 246, 250)
+    bottom = (229, 234, 243)
+    draw = ImageDraw.Draw(image)
+    for y in range(image.height):
+        amount = y / max(1, image.height - 1)
+        color = tuple(
+            round(top[channel] + (bottom[channel] - top[channel]) * amount)
+            for channel in range(3)
+        )
+        draw.line((0, y, image.width, y), fill=color)
+
+
 def _draw_avatar(
     canvas: Image.Image,
     avatar_image: Optional[Image.Image],
@@ -494,10 +507,23 @@ def _draw_header(
     y = header.padding
     for line in header.description_lines:
         draw.text(
+            (
+                header.text_x + round(2 * layout.scale),
+                y + round(3 * layout.scale),
+            ),
+            line,
+            font=header.description_font,
+            fill="#536176",
+            stroke_width=max(1, round(2 * layout.scale)),
+            stroke_fill="#536176",
+        )
+        draw.text(
             (header.text_x, y),
             line,
             font=header.description_font,
             fill=text_color,
+            stroke_width=max(1, round(2 * layout.scale)),
+            stroke_fill="#f4f6fa",
         )
         y += header.description_line_height
 
@@ -505,10 +531,18 @@ def _draw_header(
         y += round(16 * layout.scale)
     for line in header.detail_lines:
         draw.text(
+            (header.text_x + round(layout.scale), y + round(2 * layout.scale)),
+            line,
+            font=header.detail_font,
+            fill="#68758a",
+        )
+        draw.text(
             (header.text_x, y),
             line,
             font=header.detail_font,
             fill=text_color,
+            stroke_width=max(1, round(layout.scale)),
+            stroke_fill="#f4f6fa",
         )
         y += header.detail_line_height
 
@@ -546,13 +580,29 @@ def _draw_placeholder(
     y = max(0, (height - text_height) // 2)
     for line in name_lines:
         draw.text(
+            (width // 2 + round(2 * scale), y + round(2 * scale)),
+            line,
+            font=name_font,
+            fill="#526078",
+            anchor="mt",
+        )
+        draw.text(
             (width // 2, y),
             line,
             font=name_font,
             fill=text_color,
+            stroke_width=max(1, round(scale)),
+            stroke_fill=background,
             anchor="mt",
         )
         y += name_line_height
+    draw.text(
+        (width // 2 + round(scale), y + round(scale)),
+        "No image" if grid_language == "en" else "Sem imagem",
+        font=detail_font,
+        fill="#526078",
+        anchor="mt",
+    )
     draw.text(
         (width // 2, y),
         "No image" if grid_language == "en" else "Sem imagem",
@@ -575,6 +625,18 @@ def _draw_condition_mark(
 
     text, fill, border = mark
     draw = ImageDraw.Draw(canvas)
+    draw.text(
+        (
+            x + layout.cell_width // 2 + max(1, round(2 * layout.scale)),
+            y + round(layout.cell_height * 0.8) + max(1, round(2 * layout.scale)),
+        ),
+        text,
+        font=_font(max(1, round(34 * layout.scale)), bold=True),
+        fill="#111827",
+        stroke_width=max(1, round(4 * layout.scale)),
+        stroke_fill="#111827",
+        anchor="mm",
+    )
     draw.text(
         (x + layout.cell_width // 2, y + round(layout.cell_height * 0.8)),
         text,
@@ -606,6 +668,18 @@ def _draw_grid_card(
         layout.header.header_height
         + layout.gap
         + (index // layout.columns) * (layout.cell_height + layout.gap)
+    )
+    shadow = ImageDraw.Draw(canvas)
+    shadow_offset = max(2, round(6 * layout.scale))
+    shadow.rounded_rectangle(
+        (
+            x + shadow_offset,
+            y + shadow_offset,
+            x + layout.cell_width + shadow_offset - 1,
+            y + layout.cell_height + shadow_offset - 1,
+        ),
+        radius=max(2, round(8 * layout.scale)),
+        fill="#c6cedb",
     )
     tile = Image.new(
         "RGBA",
@@ -706,11 +780,23 @@ def _draw_grid_card(
             center_x = watermark_x + portrait_size // 2
             text_y = watermark_y + portrait_size + round(2 * layout.scale)
             draw.text(
+                (
+                    center_x + max(1, round(2 * layout.scale)),
+                    text_y + max(1, round(2 * layout.scale)),
+                ),
+                text,
+                font=font,
+                fill="#111827",
+                stroke_width=max(1, round(2 * layout.scale)),
+                stroke_fill="#111827",
+                anchor="mt",
+            )
+            draw.text(
                 (center_x, text_y),
                 text,
                 font=font,
                 fill="#dc2626",
-                stroke_width=max(1, round(1.5 * layout.scale)),
+                stroke_width=max(2, round(2 * layout.scale)),
                 stroke_fill="#ffffff",
                 anchor="mt",
             )
@@ -756,11 +842,12 @@ def create_card_grid(
         x_handle,
         grid_language,
     )
-    page_background = _safe_rgb("#ffffff", "#ffffff")
+    page_background = _safe_rgb("#e9edf4", "#e9edf4")
     card_background = _safe_rgb(background_color, "#f4f6fb")
     card_text_color = _safe_rgb(text_color, "#6c7484")
     header_text_color = _safe_rgb(text_color, "#1f2937")
     canvas = Image.new("RGB", (layout.width, layout.height), page_background)
+    _draw_backdrop(canvas)
     avatar_size = max(
         layout.header.avatar_size,
         round(layout.cell_height * 0.4),

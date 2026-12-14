@@ -46,9 +46,9 @@
                 <dt class="col-sm-4">Artist</dt>
                 <dd class="col-sm-8">{{ card.artist or 'N/A' }}</dd>
                 <dt class="col-sm-4">Set code</dt>
-                <dd class="col-sm-8">{{ card.set_code or 'N/A' }}</dd>
+                <dd class="col-sm-8">{{ card.card_set.code if card.card_set and card.card_set.code else 'N/A' }}</dd>
                 <dt class="col-sm-4">Release year</dt>
-                <dd class="col-sm-8">{{ card.release_year if card.release_year is not none else 'N/A' }}</dd>
+                <dd class="col-sm-8">{{ card.card_set.release_year if card.card_set and card.card_set.release_year is not none else 'N/A' }}</dd>
                 <dt class="col-sm-4">Stamp</dt>
                 <dd class="col-sm-8">{{ card.stamp or 'N/A' }}</dd>
                 <dt class="col-sm-4">Holo type</dt>
@@ -85,8 +85,8 @@
                 {% endfor %}
                 <dt class="col-sm-4">Variant</dt>
                 <dd class="col-sm-8">{{ card.variant or 'N/A' }}</dd>
-                <dt class="col-sm-4">Collection</dt>
-                <dd class="col-sm-8">{{ card.collection_name or 'N/A' }}</dd>
+                <dt class="col-sm-4">Set</dt>
+                <dd class="col-sm-8">{{ card.card_set.name if card.card_set else 'N/A' }}</dd>
                 <dt class="col-sm-4">Number</dt>
                 <dd class="col-sm-8">{{ card.number or 'N/A' }}</dd>
                 <dt class="col-sm-4">Quantity</dt>

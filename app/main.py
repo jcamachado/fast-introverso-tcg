@@ -10,7 +10,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete, inspect, func
+from sqlalchemy import select, delete, inspect, func, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
 from io import BytesIO
@@ -33,7 +33,7 @@ load_dotenv()
 
 # IMPORTANT: These imports should be in this order
 from app.database import engine, Base, get_db
-from app.models import CardGroup, User, Card
+from app.models import CardGroup, CardSet, User, Card
 from app.card_updates import (
     CardQuantityUpdate,
     CardValueUpdate,
@@ -202,10 +202,8 @@ async def startup():
                 "is_team_rocket": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "is_shiny": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "is_radiant": "BOOLEAN NOT NULL DEFAULT FALSE",
-                "set_code": "VARCHAR(30)",
                 "is_dark": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "is_light": "BOOLEAN NOT NULL DEFAULT FALSE",
-                "release_year": "INTEGER",
                 "stamp": "VARCHAR(50)",
                 "holo_type": "VARCHAR(50)",
                 "card_owner_id": "INTEGER",
@@ -224,6 +222,92 @@ async def startup():
                     )
 
         await conn.run_sync(add_missing_card_metadata_columns)
+
+        def add_card_set_reference_and_backfill(sync_conn):
+            columns = {
+                column["name"]
+                for column in inspect(sync_conn).get_columns("cards")
+            }
+            if "card_set_id" not in columns:
+                sync_conn.exec_driver_sql(
+                    "ALTER TABLE cards ADD COLUMN card_set_id INTEGER "
+                    "REFERENCES card_sets(id) ON DELETE SET NULL"
+                )
+                columns.add("card_set_id")
+
+            if "collection_name" not in columns:
+                return
+
+            legacy_set_fields = [
+                field if field in columns else f"NULL AS {field}"
+                for field in ("collection_name", "set_code", "language", "release_year")
+            ]
+            legacy_cards = sync_conn.execute(
+                text(
+                    "SELECT id, "
+                    + ", ".join(legacy_set_fields)
+                    + " "
+                    "FROM cards WHERE card_set_id IS NULL"
+                )
+            ).mappings().all()
+            for card in legacy_cards:
+                name = (card["collection_name"] or "").strip()
+                code = (card["set_code"] or "").strip() or None
+                language = (card["language"] or "").strip() or None
+                if not name and not code:
+                    continue
+                name = name or code
+
+                where = []
+                values = {"name": name, "code": code}
+                if code is None:
+                    where.append("code IS NULL")
+                    where.append("name = :name")
+                else:
+                    where.append("code = :code")
+                if language is None:
+                    where.append("language IS NULL")
+                else:
+                    where.append("language = :language")
+                    values["language"] = language
+
+                card_set_id = sync_conn.execute(
+                    text(
+                        "SELECT id FROM card_sets WHERE "
+                        + " AND ".join(where)
+                        + " LIMIT 1"
+                    ),
+                    values,
+                ).scalar_one_or_none()
+                if card_set_id is None:
+                    sync_conn.execute(
+                        text(
+                            "INSERT INTO card_sets "
+                            "(name, code, language, release_year) "
+                            "VALUES (:name, :code, :language, :release_year)"
+                        ),
+                        {
+                            "name": name,
+                            "code": code,
+                            "language": language,
+                            "release_year": card["release_year"],
+                        },
+                    )
+                    card_set_id = sync_conn.execute(
+                        text(
+                            "SELECT id FROM card_sets WHERE "
+                            + " AND ".join(where)
+                            + " LIMIT 1"
+                        ),
+                        values,
+                    ).scalar_one()
+
+                sync_conn.execute(
+                    text("UPDATE cards SET card_set_id = :set_id WHERE id = :card_id"),
+                    {"set_id": card_set_id, "card_id": card["id"]},
+                )
+
+        await conn.run_sync(add_card_set_reference_and_backfill)
 
         def add_missing_card_group_column(sync_conn):
             columns = {
@@ -501,6 +585,53 @@ def parse_optional_form_int(
     return parsed_value
 
 
+async def get_or_create_card_set(
+    db: AsyncSession,
+    *,
+    name: Optional[str],
+    code: Optional[str],
+    language: Optional[str],
+    release_year: Optional[int],
+) -> Optional[CardSet]:
+    provided_name = (name or "").strip()
+    set_code = (code or "").strip() or None
+    set_language = (language or "").strip() or None
+    if not provided_name and not set_code:
+        return None
+    set_name = provided_name or set_code or ""
+
+    filters = [
+        CardSet.language.is_(None)
+        if set_language is None
+        else CardSet.language == set_language
+    ]
+    if set_code is None:
+        filters.extend([CardSet.code.is_(None), CardSet.name == set_name])
+    else:
+        filters.append(CardSet.code == set_code)
+
+    result = await db.execute(select(CardSet).where(*filters).limit(1))
+    card_set = result.scalar_one_or_none()
+    if card_set is None:
+        card_set = CardSet(
+            name=set_name,
+            code=set_code,
+            language=set_language,
+            release_year=release_year,
+            list_of_images=[],
+        )
+        db.add(card_set)
+        await db.flush()
+    else:
+        if provided_name:
+            card_set.name = provided_name
+        if release_year is not None:
+            card_set.release_year = release_year
+        if card_set.list_of_images is None:
+            card_set.list_of_images = []
+    return card_set
+
+
 @app.get("/cards", response_class=HTMLResponse)
 async def list_cards(
     request: Request, 
@@ -522,7 +653,7 @@ async def list_cards(
         "name": func.coalesce(func.nullif(Card.display_name, ""), Card.name),
         "quantity": Card.quantity,
         "price": Card.value,
-        "collection": Card.collection_name,
+        "collection": CardSet.name,
     }
     if sort_by not in {*sort_columns, "color"}:
         raise HTTPException(status_code=422, detail="Invalid card sort field.")
@@ -536,13 +667,17 @@ async def list_cards(
         if show_ungrouped
         else await get_owned_card_group(db, current_user.id, group_id)
     )
-    card_query = select(Card).options(selectinload(Card.group)).where(
-        Card.owner_id == current_user.id
+    card_query = (
+        select(Card)
+        .options(selectinload(Card.group), selectinload(Card.card_set))
+        .where(Card.owner_id == current_user.id)
     )
     if selected_group is not None:
         card_query = card_query.where(Card.group_id == selected_group.id)
     elif show_ungrouped:
         card_query = card_query.where(Card.group_id.is_(None))
+    if sort_by == "collection":
+        card_query = card_query.outerjoin(Card.card_set)
 
     if sort_by == "color":
         result = await db.execute(card_query.order_by(Card.id.asc()))
@@ -758,7 +893,9 @@ async def share_cards(
         return RedirectResponse(url="/cards", status_code=303)
     
     result = await db.execute(
-        select(Card).where(Card.id.in_(selected_ids), Card.owner_id == current_user.id)
+        select(Card)
+        .options(selectinload(Card.card_set))
+        .where(Card.id.in_(selected_ids), Card.owner_id == current_user.id)
     )
     cards = result.scalars().all()
     
@@ -770,7 +907,7 @@ async def share_cards(
             card.display_name or "",
             card.language or "",
             card.variant or "",
-            card.collection_name or "",
+            card.card_set.name if card.card_set else "",
             card.number or "",
             card.collection_number or "",
             card.picture_path or "",
@@ -1342,6 +1479,13 @@ async def create_card(
         raise HTTPException(status_code=422, detail=str(error)) from error
 
     group = await get_owned_card_group(db, current_user.id, group_id)
+    card_set = await get_or_create_card_set(
+        db,
+        name=collection_name,
+        code=set_code,
+        language=language,
+        release_year=release_year,
+    )
 
     # Handle image upload
     picture_path = None
@@ -1388,10 +1532,8 @@ async def create_card(
         is_team_rocket=is_team_rocket,
         is_shiny=is_shiny,
         is_radiant=is_radiant,
-        set_code=(set_code or "").strip() or None,
         is_dark=is_dark,
         is_light=is_light,
-        release_year=release_year,
         stamp=(stamp or "").strip() or None,
         holo_type=(holo_type or "").strip() or None,
         card_owner_id=card_owner_id,
@@ -1403,7 +1545,7 @@ async def create_card(
         level=level,
         origin_region=origin_region,
         variant=variant,
-        collection_name=collection_name,
+        card_set=card_set,
         number=number,
         collection_number=collection_number,
         picture_path=picture_path,
@@ -1428,7 +1570,9 @@ async def edit_card_page(
     current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Card).where(Card.id == card_id, Card.owner_id == current_user.id)
+        select(Card)
+        .options(selectinload(Card.card_set))
+        .where(Card.id == card_id, Card.owner_id == current_user.id)
     )
     card = result.scalar_one_or_none()
     
@@ -1496,7 +1640,9 @@ async def edit_card(
     current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Card).where(Card.id == card_id, Card.owner_id == current_user.id)
+        select(Card)
+        .options(selectinload(Card.card_set))
+        .where(Card.id == card_id, Card.owner_id == current_user.id)
     )
     card = result.scalar_one_or_none()
     
@@ -1526,6 +1672,13 @@ async def edit_card(
         raise HTTPException(status_code=422, detail=str(error)) from error
 
     group = await get_owned_card_group(db, current_user.id, group_id)
+    card_set = await get_or_create_card_set(
+        db,
+        name=collection_name,
+        code=set_code,
+        language=language,
+        release_year=release_year,
+    )
 
     # Update fields
     card.name = name
@@ -1546,10 +1699,8 @@ async def edit_card(
     card.is_team_rocket = is_team_rocket
     card.is_shiny = is_shiny
     card.is_radiant = is_radiant
-    card.set_code = (set_code or "").strip() or None
     card.is_dark = is_dark
     card.is_light = is_light
-    card.release_year = release_year
     card.stamp = (stamp or "").strip() or None
     card.holo_type = (holo_type or "").strip() or None
     card.card_owner_id = card_owner_id
@@ -1561,7 +1712,7 @@ async def edit_card(
     card.origin_region = origin_region
     card.group_id = group.id if group else None
     card.variant = variant
-    card.collection_name = collection_name
+    card.card_set = card_set
     card.number = number
     card.collection_number = collection_number
     card.quantity = quantity
@@ -1609,7 +1760,11 @@ async def edit_card(
             "display_name": card.display_name,
             "language": card.language,
             "variant": card.variant,
-            "collection_name": card.collection_name,
+            "collection_name": card.card_set.name if card.card_set else None,
+            "set_code": card.card_set.code if card.card_set else None,
+            "release_year": (
+                card.card_set.release_year if card.card_set else None
+            ),
             "number": card.number,
             "collection_number": card.collection_number,
             "quantity": card.quantity,
@@ -1646,7 +1801,10 @@ async def card_detail_page(
     current_user: User = Depends(get_current_user)
 ):
     result = await db.execute(
-        select(Card).options(selectinload(Card.group)).where(
+        select(Card).options(
+            selectinload(Card.group),
+            selectinload(Card.card_set),
+        ).where(
             Card.id == card_id,
             Card.owner_id == current_user.id,
         )

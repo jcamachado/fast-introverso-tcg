@@ -4,7 +4,7 @@ from fastadmin import ModelAdmin, register, fastapi_app
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from app.models import User, Card
+from app.models import User, Card, CardSet
 from app.auth import get_current_user
 from datetime import datetime
 
@@ -87,20 +87,20 @@ class UserAdmin(ModelAdmin):
 class CardAdmin(ModelAdmin):
     model = Card
     icon = "fa-id-card"
-    list_display = ["id", "name", "display_name", "language", "variant", "collection_name", "quantity", "value", "owner", "created_at"]
+    list_display = ["id", "name", "display_name", "language", "variant", "card_set", "quantity", "value", "owner", "created_at"]
     list_display_links = ["id", "name"]
-    search_fields = ["name", "display_name", "language", "variant", "collection_name", "number", "collection_number"]
-    list_filter = ["collection_name", "created_at", "owner_id"]
+    search_fields = ["name", "display_name", "language", "variant", "number", "collection_number"]
+    list_filter = ["created_at", "owner_id"]
     list_per_page = 25
     ordering = ["-created_at", "name"]
     
     fields = [
-        "name", "variant", "collection_name", "number", "collection_number",
+        "name", "variant", "card_set", "number", "collection_number",
         "display_name", "language", "pokedex_id", "evolution_line_id",
         "evolution_line_position", "condition", "artist", "is_ex", "is_big_ex",
         "is_mega", "is_v", "is_vmax", "is_vstar", "is_delta_species",
-        "is_team_rocket", "is_shiny", "is_radiant", "set_code", "is_dark",
-        "is_light", "release_year", "stamp", "holo_type", "card_owner_id",
+        "is_team_rocket", "is_shiny", "is_radiant", "is_dark",
+        "is_light", "stamp", "holo_type", "card_owner_id",
         "energy_types", "color_value", "extra_text_name", "rarity", "hp",
         "level", "origin_region", "quantity", "value", "owner",
         "picture_path", "extra_data",
@@ -126,6 +126,34 @@ class CardAdmin(ModelAdmin):
             "total_users": await session.scalar(select(User).count()),
         })
         return context
+
+
+@register
+class CardSetAdmin(ModelAdmin):
+    model = CardSet
+    icon = "fa-layer-group"
+    list_display = [
+        "id",
+        "name",
+        "code",
+        "language",
+        "display_card_total",
+        "real_card_total",
+        "release_year",
+    ]
+    list_display_links = ["id", "name"]
+    search_fields = ["name", "code", "language"]
+    list_filter = ["language", "release_year"]
+    fields = [
+        "name",
+        "code",
+        "language",
+        "display_card_total",
+        "real_card_total",
+        "release_year",
+        "list_of_images",
+    ]
+    readonly_fields = ["id"]
 
 # ===== SETUP FUNCTION =====
 def setup_admin(app):

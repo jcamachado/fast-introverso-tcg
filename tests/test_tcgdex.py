@@ -36,6 +36,8 @@ class TCGdexSerializationTests(unittest.TestCase):
         self.assertEqual(result["name"], "Pikachu")
         self.assertEqual(result["variant"], "Normal, Reverse")
         self.assertEqual(result["collection_name"], "Darkness Ablaze")
+        self.assertEqual(result["set_name"], "Darkness Ablaze")
+        self.assertEqual(result["set_code"], "swsh3")
         self.assertEqual(result["number"], "swsh3-136")
         self.assertEqual(result["collection_number"], "136/189")
         self.assertEqual(result["image_url"], "https://assets.tcgdex.net/cards/high.jpg")

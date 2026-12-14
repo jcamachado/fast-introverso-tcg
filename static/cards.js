@@ -258,9 +258,19 @@ function drawPlaceholder(
     context.fillStyle = textColor;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.font = "600 16px system-ui, sans-serif";
+    context.font = "700 16px system-ui, 'Trebuchet MS', sans-serif";
+    context.lineJoin = "round";
+    context.lineWidth = 2;
+    context.strokeStyle = backgroundColor;
+    context.strokeText(name, x + width / 2, y + height / 2 - 12, width - 24);
+    context.shadowColor = "rgba(35, 48, 69, 0.45)";
+    context.shadowBlur = 2;
+    context.shadowOffsetY = 2;
     context.fillText(name, x + width / 2, y + height / 2 - 12, width - 24);
-    context.font = "14px system-ui, sans-serif";
+    context.shadowColor = "transparent";
+    context.shadowBlur = 0;
+    context.shadowOffsetY = 0;
+    context.font = "14px system-ui, 'Trebuchet MS', sans-serif";
     context.fillText(
         gridLanguage === "en" ? "No image" : "Sem imagem",
         x + width / 2,
@@ -350,7 +360,7 @@ function drawGlassAvatar(context, image, initials, x, y, size) {
         context.fillStyle = "#3157d5";
         context.textAlign = "center";
         context.textBaseline = "middle";
-        context.font = `600 ${Math.round(size * 0.38)}px system-ui, sans-serif`;
+        context.font = `700 ${Math.round(size * 0.38)}px system-ui, 'Trebuchet MS', sans-serif`;
         context.fillText(initials || "?", centerX, centerY);
     }
 
@@ -394,7 +404,7 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     const descriptionLineHeight = Math.round(descriptionFontSize * 1.25);
     const descriptionLines = [];
     if (header.description) {
-        context.font = `700 ${descriptionFontSize}px Arial, Helvetica, sans-serif`;
+        context.font = `700 ${descriptionFontSize}px system-ui, 'Trebuchet MS', sans-serif`;
         descriptionLines.push(...wrapCanvasText(context, header.description, textWidth));
     }
 
@@ -408,7 +418,7 @@ function layoutGridHeader(context, width, header, sideBorderWidth) {
     if (header.instagramHandle) details.push(`Instagram: @${header.instagramHandle}`);
     if (header.xHandle) details.push(`X: @${header.xHandle}`);
 
-    context.font = "22px Arial, Helvetica, sans-serif";
+    context.font = "22px system-ui, 'Trebuchet MS', sans-serif";
     const detailLines = details.flatMap((detail) =>
         wrapCanvasText(context, detail, textWidth)
     );
@@ -435,21 +445,39 @@ function drawGridHeader(context, header, layout, avatar) {
     context.fillStyle = header.textColor;
     context.textAlign = "left";
     context.textBaseline = "top";
-    context.font = `700 ${layout.descriptionFontSize}px Arial, Helvetica, sans-serif`;
+    context.font = `700 ${layout.descriptionFontSize}px system-ui, 'Trebuchet MS', sans-serif`;
+    context.lineJoin = "round";
+    context.lineWidth = Math.max(2, Math.round(layout.descriptionFontSize * 0.045));
+    context.strokeStyle = "#f4f6fa";
+    context.shadowColor = "rgba(35, 48, 69, 0.42)";
+    context.shadowBlur = Math.max(2, Math.round(layout.descriptionFontSize * 0.07));
+    context.shadowOffsetX = 2;
+    context.shadowOffsetY = 3;
     context.save();
     context.translate(layout.textX, 0);
     context.scale(layout.horizontalScale, 1);
     for (const line of layout.descriptionLines) {
+        context.strokeText(line, 0, textY);
         context.fillText(line, 0, textY);
         textY += layout.descriptionLineHeight;
     }
+    context.shadowColor = "rgba(35, 48, 69, 0.3)";
+    context.shadowBlur = 2;
+    context.shadowOffsetX = 1;
+    context.shadowOffsetY = 2;
     if (layout.descriptionLines.length && layout.detailLines.length) textY += 16;
 
-    context.font = "22px Arial, Helvetica, sans-serif";
+    context.font = "22px system-ui, 'Trebuchet MS', sans-serif";
+    context.lineWidth = 1;
     for (const line of layout.detailLines) {
+        context.strokeText(line, 0, textY);
         context.fillText(line, 0, textY);
         textY += 30;
     }
+    context.shadowColor = "transparent";
+    context.shadowBlur = 0;
+    context.shadowOffsetX = 0;
+    context.shadowOffsetY = 0;
     context.restore();
 
     drawGlassAvatar(
@@ -529,6 +557,10 @@ function drawGridConditionMark(context, condition, x, y, layout) {
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.lineJoin = "round";
+    context.shadowColor = "rgba(10, 15, 25, 0.78)";
+    context.shadowBlur = Math.max(2, Math.round(3 * scale));
+    context.shadowOffsetX = Math.max(1, Math.round(2 * scale));
+    context.shadowOffsetY = Math.max(1, Math.round(3 * scale));
     context.lineWidth = Math.max(2, Math.round(3 * scale));
     context.strokeStyle = mark.border;
     context.strokeText(mark.text, centerX, centerY);
@@ -599,7 +631,15 @@ function drawGridCard(context, card, index, layout) {
     context.save();
     if (isZeroQuantity) context.globalAlpha = 0.3;
     context.fillStyle = layout.groupColor || "#f4f6fb";
+    context.shadowColor = "rgba(35, 48, 69, 0.28)";
+    context.shadowBlur = Math.max(4, Math.round(12 * (layout.cellWidth / 320)));
+    context.shadowOffsetX = 2;
+    context.shadowOffsetY = Math.max(3, Math.round(7 * (layout.cellWidth / 320)));
     context.fillRect(x, y, layout.cellWidth, layout.cellHeight);
+    context.shadowColor = "transparent";
+    context.shadowBlur = 0;
+    context.shadowOffsetX = 0;
+    context.shadowOffsetY = 0;
     if (card.image) {
         const { width: imageWidth, height: imageHeight } = getGridImageDimensions(card.image);
         const scale = Math.min(
@@ -678,11 +718,15 @@ function drawGridCard(context, card, index, layout) {
 
         if (card.quantity > 1) {
             context.save();
-            context.font = `bold ${Math.round(portraitSize * 0.68)}px Arial, Helvetica, sans-serif`;
+            context.font = `bold ${Math.round(portraitSize * 0.68)}px system-ui, 'Trebuchet MS', sans-serif`;
             context.textAlign = "center";
             context.textBaseline = "top";
-            context.lineWidth = 3;
+            context.lineJoin = "round";
+            context.lineWidth = 4;
             context.strokeStyle = "#ffffff";
+            context.shadowColor = "rgba(17, 24, 39, 0.72)";
+            context.shadowBlur = 3;
+            context.shadowOffsetY = 3;
             context.strokeText(
                 `x${card.quantity}`,
                 watermarkX + portraitSize / 2,
@@ -778,7 +822,10 @@ function createGridCanvas(cardCount, header, avatar, showCardDetails = false) {
         (canvas.width - 2 * sideBorderWidth - cardGridWidth) / 2
     );
     canvas.height = headerHeight + rows * cellHeight + (rows + 1) * gap;
-    context.fillStyle = groupColor || "#ffffff";
+    const backdrop = context.createLinearGradient(0, 0, 0, canvas.height);
+    backdrop.addColorStop(0, "#f4f6fa");
+    backdrop.addColorStop(1, "#e5eaf3");
+    context.fillStyle = backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
     drawGridHeader(context, styledHeader, headerLayout, avatar);
 
