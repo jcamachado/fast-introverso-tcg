@@ -55,6 +55,16 @@ application schema to avoid colliding with user tables. For a database that
 has not completed the previous startup migrations, first bring it up to that
 schema with the previous app release; do not stamp an older schema.
 
+### Admin dashboard
+
+The SQLAdmin dashboard (users, cards, sets, Pokémon catalog) has its own
+separate login page under the admin path and requires an admin account.
+By default it mounts at `/admin`; set
+`ADMIN_PATH` in `.env` to a long, hard-to-guess path (for example
+`/admin-<random-string>`) to mask the real panel. When a custom path is set,
+`/admin` serves a decoy honeypot login that logs attempts and never
+authenticates.
+
 ## Useful commands
 
 Run the test suite:

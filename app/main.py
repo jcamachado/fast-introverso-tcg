@@ -34,6 +34,7 @@ load_dotenv()
 # IMPORTANT: These imports should be in this order
 from app.database import engine, get_db
 from app.models import (
+    AdminUser,
     Card,
     CardGroup,
     CardSet,
@@ -78,7 +79,7 @@ from app.auth import (
     set_session_cookie,
     verify_password,
 )
-from app.admin import setup_admin
+from app.admin import get_admin_base_url, setup_admin
 from app.tcgdex import (
     TCGdexUnavailable,
     get_card,
@@ -193,6 +194,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # Templates
 templates = Jinja2Templates(directory="app/templates")
+templates.env.globals["admin_base_url"] = get_admin_base_url()
 CARD_SET_CATALOG_PATH = (
     Path(__file__).resolve().parent / "data" / "sets" / "en.json"
 )
@@ -206,7 +208,7 @@ class CardGridRequest(BaseModel):
 # Setup admin - wrap in try/except for safety
 try:
     setup_admin(app)
-    print("✓ Admin panel mounted at /admin")
+    print("✓ Admin panel mounted (see ADMIN_PATH)")
 except Exception as e:
     print(f"⚠️ Admin setup failed: {e}")
     print("Continuing without admin panel...")
@@ -225,6 +227,7 @@ async def startup():
         await conn.run_sync(require_alembic_schema)
         await conn.run_sync(seed_pokemon_catalog)
         await conn.run_sync(seed_card_set_catalog)
+        await conn.run_sync(seed_default_admin)
 
 # ====== AUTH ROUTES ======
 
@@ -525,6 +528,41 @@ def seed_card_set_catalog(sync_conn) -> None:
                 .where(card_sets.c.id == existing_id)
                 .values(**values)
             )
+
+
+def seed_default_admin(sync_conn) -> None:
+    username = (os.getenv("DEFAULT_ADMIN_USERNAME") or "").strip()
+    password = os.getenv("DEFAULT_ADMIN_PASSWORD") or ""
+    if not username or not password:
+        return
+
+    users = User.__table__
+    existing = sync_conn.execute(
+        select(users).where(users.c.username == username)
+    ).mappings().first()
+
+    admin_values = {
+        "is_admin": True,
+        "user_type": "admin",
+        "is_superuser": True,
+    }
+    if existing is None:
+        sync_conn.execute(
+            users.insert().values(
+                username=username,
+                password_hash=hash_password(password),
+                **admin_values,
+            )
+        )
+        logger.info("Created default admin user %s", username)
+        return
+
+    if not verify_password(password, existing["password_hash"]):
+        admin_values["password_hash"] = hash_password(password)
+    sync_conn.execute(
+        users.update().where(users.c.id == existing["id"]).values(**admin_values)
+    )
+    logger.info("Ensured default admin user %s", username)
 
 
 def parse_card_type(value: object) -> str:
@@ -2198,7 +2236,7 @@ async def register_admin(
         )
     
     # Create admin user
-    new_user = User(
+    new_user = AdminUser(
         username=username,
         password_hash=hash_password(password),
         is_admin=True

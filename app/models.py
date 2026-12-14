@@ -12,6 +12,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy.orm import relationship, synonym, validates
 from sqlalchemy.sql import func
@@ -37,6 +38,13 @@ class User(Base):
     instagram_handle = Column(String(30), nullable=True)
     x_handle = Column(String(15), nullable=True)
     is_admin = Column(Boolean, default=False)
+    user_type = Column(
+        String(16),
+        nullable=False,
+        default="user",
+        server_default="user",
+        index=True,
+    )
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -48,6 +56,31 @@ class User(Base):
         back_populates="owner",
         cascade="all, delete-orphan"
     )
+
+    def __str__(self):
+        return self.username
+
+    @property
+    def can_admin(self) -> bool:
+        return bool(
+            getattr(self, "is_superuser", False)
+            or self.is_admin
+            or self.user_type == "admin"
+        )
+
+    __mapper_args__ = {
+        "polymorphic_on": user_type,
+        "polymorphic_identity": "user",
+        "with_polymorphic": "*",
+    }
+
+
+class AdminUser(User):
+    """Administrator account with superpowers over the whole collection."""
+
+    is_superuser = Column(Boolean, nullable=False, default=True, server_default=true())
+
+    __mapper_args__ = {"polymorphic_identity": "admin"}
 
 
 class CardGroup(Base):
@@ -65,6 +98,9 @@ class CardGroup(Base):
 
     owner = relationship("User", back_populates="card_groups")
     cards = relationship("Card", back_populates="group", passive_deletes=True)
+
+    def __str__(self):
+        return self.name
 
 
 class CardSet(Base):
@@ -92,6 +128,9 @@ class CardSet(Base):
     real_total_number = synonym("real_card_total")
 
     cards = relationship("Card", back_populates="card_set")
+
+    def __str__(self):
+        return self.name
 
 
 card_pokemon_association = Table(
@@ -141,6 +180,9 @@ class Pokemon(Base):
         secondary=card_pokemon_association,
         back_populates="pokemons_in_art",
     )
+
+    def __str__(self):
+        return self.name
 
     @validates("types")
     def validate_types(self, _key, value):
@@ -217,6 +259,9 @@ class Card(Base):
         secondary=card_pokemon_association,
         back_populates="cards",
     )
+
+    def __str__(self):
+        return self.display_name or self.name
 
     __mapper_args__ = {
         "polymorphic_on": card_type,

@@ -1,253 +1,297 @@
 # app/admin.py
-from fastapi import FastAPI, Request
-from fastadmin import ModelAdmin, register, fastapi_app
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+"""SQLAdmin dashboard, mounted at a configurable (ideally secret) path.
+
+Set ADMIN_PATH to a long, hard-to-guess path (e.g. /admin-<random>) to mask
+the real panel. When the real path is not /admin, a decoy honeypot login is
+served at /admin instead. Access always requires an existing account with
+admin rights (AdminUser accounts or the legacy is_admin flag; credentials are
+checked against the same users table).
+"""
+import asyncio
+import logging
+import os
+from typing import Optional
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, Response
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqladmin import Admin, ModelView
+from sqladmin.authentication import AuthenticationBackend
+from starlette.middleware import Middleware
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.auth import (
+    SESSION_COOKIE_NAME,
+    get_session_secret_key,
+    get_session_user_id,
+    verify_password,
+)
+from app.database import DATABASE_URL
 from app.models import (
+    AdminUser,
+    CardGroup,
+    CardSet,
     EnergyCard,
     Pokemon,
     PokemonCard,
     TrainerCard,
     User,
-    CardSet,
 )
-from app.auth import get_current_user
-from datetime import datetime
 
-# ===== USER ADMIN =====
-@register
-class UserAdmin(ModelAdmin):
-    model = User
-    icon = "fa-users"
-    list_display = ["id", "username", "email", "is_admin", "is_active", "created_at"]
-    list_display_links = ["id", "username"]
-    search_fields = ["username", "email"]
-    list_filter = ["is_admin", "is_active", "created_at"]
-    list_per_page = 25
-    ordering = ["-created_at"]
-    
-    # Fields to show in detail view
-    fields = ["username", "email", "is_admin", "is_active", "created_at", "updated_at"]
-    readonly_fields = ["id", "created_at", "updated_at"]
-    
-    # Exclude fields from forms
-    exclude = ["password_hash"]
-    
-    # Custom actions
-    actions = ["make_admin", "remove_admin", "activate_users", "deactivate_users"]
-    
-    async def get_queryset(self, request: Request, session: AsyncSession):
-        """Show all users to admins"""
-        query = select(self.model)
-        result = await session.execute(query)
-        return result.scalars().all()
-    
-    async def make_admin(self, request: Request, session: AsyncSession, ids: list):
-        """Make selected users admin"""
-        result = await session.execute(
-            select(self.model).where(self.model.id.in_(ids))
+logger = logging.getLogger(__name__)
+
+
+def _sync_database_url(url: str) -> str:
+    if "+aiosqlite" in url:
+        return url.replace("+aiosqlite", "")
+    if "+asyncpg" in url:
+        return url.replace("+asyncpg", "+psycopg2")
+    return url
+
+
+sync_engine = create_engine(_sync_database_url(DATABASE_URL))
+SyncSession = sessionmaker(sync_engine, expire_on_commit=False)
+
+
+def _load_admin_user(user_id: object) -> Optional[User]:
+    try:
+        numeric_id = int(user_id)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    with SyncSession() as session:
+        user = session.execute(
+            select(User).where(User.id == numeric_id)
+        ).scalar_one_or_none()
+    if user is None or not user.can_admin:
+        return None
+    return user
+
+
+class CardAdminAuthentication(AuthenticationBackend):
+    def __init__(self, secret_key: str) -> None:
+        super().__init__(secret_key)
+        # Use a dedicated cookie so the admin session never overwrites the
+        # main app's signed "session" cookie (and vice versa).
+        self.middlewares = [
+            Middleware(
+                SessionMiddleware,
+                secret_key=secret_key,
+                session_cookie="admin_session",
+            )
+        ]
+
+    async def login(self, request: Request) -> bool:
+        form = await request.form()
+        username = str(form.get("username") or "").strip()
+        password = str(form.get("password") or "")
+        if not username or not password:
+            return False
+
+        with SyncSession() as session:
+            user = session.execute(
+                select(User).where(User.username == username)
+            ).scalar_one_or_none()
+        if (
+            user is None
+            or not user.can_admin
+            or not verify_password(password, user.password_hash)
+        ):
+            return False
+
+        request.session["admin_user_id"] = user.id
+        return True
+
+    async def logout(self, request: Request) -> bool:
+        request.session.clear()
+        return True
+
+    async def authenticate(self, request: Request) -> Response | bool:
+        # Return False (rather than redirecting to the app's /login) so
+        # SQLAdmin sends visitors to its own login page under the secret
+        # admin path, keeping the two environments separate. Admins already
+        # signed in to the main app go straight to the panel.
+        user_id = request.session.get("admin_user_id")
+        if user_id is not None and _load_admin_user(user_id) is not None:
+            return True
+
+        main_user_id = get_session_user_id(
+            request.cookies.get(SESSION_COOKIE_NAME)
         )
-        users = result.scalars().all()
-        for user in users:
-            user.is_admin = True
-        await session.commit()
-        return f"{len(users)} users were made admin"
-    
-    async def remove_admin(self, request: Request, session: AsyncSession, ids: list):
-        """Remove admin status from selected users"""
-        result = await session.execute(
-            select(self.model).where(self.model.id.in_(ids))
-        )
-        users = result.scalars().all()
-        for user in users:
-            # Don't remove admin from the last admin
-            if user.is_admin:
-                user.is_admin = False
-        await session.commit()
-        return f"{len(users)} users had admin status removed"
-    
-    async def activate_users(self, request: Request, session: AsyncSession, ids: list):
-        """Activate selected users"""
-        result = await session.execute(
-            select(self.model).where(self.model.id.in_(ids))
-        )
-        users = result.scalars().all()
-        for user in users:
-            user.is_active = True
-        await session.commit()
-        return f"{len(users)} users activated"
-    
-    async def deactivate_users(self, request: Request, session: AsyncSession, ids: list):
-        """Deactivate selected users"""
-        result = await session.execute(
-            select(self.model).where(self.model.id.in_(ids))
-        )
-        users = result.scalars().all()
-        for user in users:
-            user.is_active = False
-        await session.commit()
-        return f"{len(users)} users deactivated"
+        if main_user_id is not None:
+            main_user = _load_admin_user(main_user_id)
+            if main_user is not None:
+                request.session["admin_user_id"] = main_user.id
+                return True
+        return False
 
-# ===== CARD ADMIN =====
-@register
-class CardAdmin(ModelAdmin):
-    model = PokemonCard
-    icon = "fa-id-card"
-    list_display = ["id", "name", "display_name", "language", "holo_pattern", "card_set", "quantity", "value", "owner", "created_at"]
-    list_display_links = ["id", "name"]
-    search_fields = ["name", "display_name", "language", "holo_pattern", "number", "collection_number"]
-    list_filter = ["created_at", "owner_id"]
-    list_per_page = 25
-    ordering = ["-created_at", "name"]
-    
-    fields = [
-        "name", "holo_pattern", "card_set", "number", "collection_number",
-        "display_name", "language",
-        "energy_type", "color", "body_text", "extra_name_text", "flavor_text",
-        "release_year", "condition", "artist", "is_ex", "is_big_ex",
-        "is_mega", "is_v", "is_vmax", "is_vstar", "is_delta_species",
-        "is_team_rocket", "is_shiny", "is_radiant", "is_dark",
-        "is_light", "stamp", "holo_type", "card_owner_id",
-        "energy_types", "color_value", "rarity", "hp",
-        "level", "stage", "evolves_from", "evolves_to",
-        "quantity", "value", "owner",
-        "picture_path", "extra_data",
-        "created_at", "updated_at"
+
+class UserAdmin(ModelView, model=User):
+    name = "User"
+    name_plural = "Users"
+    icon = "fa-solid fa-users"
+    column_list = [User.id, User.username, User.email, User.display_name, User.store_name, User.is_admin, User.is_active, User.created_at]
+    column_searchable_list = [User.username, User.email]
+    column_sortable_list = [User.id, User.username, User.created_at]
+    form_excluded_columns = [User.password_hash, User.created_at, User.updated_at, User.user_type]
+    column_default_sort = [(User.created_at, True)]
+
+
+class AdminUserAdmin(ModelView, model=AdminUser):
+    name = "Admin User"
+    name_plural = "Admin Users"
+    icon = "fa-solid fa-user-shield"
+    column_list = [AdminUser.id, AdminUser.username, AdminUser.email, AdminUser.display_name, AdminUser.store_name, AdminUser.is_superuser, AdminUser.is_active, AdminUser.created_at]
+    column_searchable_list = [AdminUser.username, AdminUser.email]
+    column_sortable_list = [AdminUser.id, AdminUser.username, AdminUser.created_at]
+    form_excluded_columns = [AdminUser.password_hash, AdminUser.created_at, AdminUser.updated_at, AdminUser.user_type]
+    column_default_sort = [(AdminUser.created_at, True)]
+
+
+class CardGroupAdmin(ModelView, model=CardGroup):
+    name = "Card Group"
+    name_plural = "Card Groups"
+    icon = "fa-solid fa-folder-open"
+    column_list = [CardGroup.id, CardGroup.name, CardGroup.color, CardGroup.owner_id, CardGroup.created_at]
+    column_searchable_list = [CardGroup.name]
+    form_excluded_columns = [CardGroup.created_at]
+
+
+class CardSetAdmin(ModelView, model=CardSet):
+    name = "Card Set"
+    name_plural = "Card Sets"
+    icon = "fa-solid fa-layer-group"
+    column_list = [
+        CardSet.id, CardSet.name, CardSet.code, CardSet.ptcgo_code,
+        CardSet.language, CardSet.series, CardSet.display_card_total,
+        CardSet.release_year,
     ]
-    readonly_fields = ["id", "created_at", "updated_at"]
-    
-    # Custom display
-    async def owner(self, request: Request, obj: PokemonCard):
-        """Display owner name instead of ID"""
-        return f"User #{obj.owner_id}" if obj.owner_id else "Unknown"
-    
-    async def get_queryset(self, request: Request, session: AsyncSession):
-        """Show all cards to admins"""
-        query = select(self.model)
-        result = await session.execute(query)
-        return result.scalars().all()
-    
-    async def get_context(self, request: Request, context: dict, session: AsyncSession):
-        """Add extra context to the view"""
-        context.update({
-            "total_cards": await session.scalar(select(self.model).count()),
-            "total_users": await session.scalar(select(User).count()),
-        })
-        return context
+    column_searchable_list = [CardSet.name, CardSet.code, CardSet.ptcgo_code, CardSet.series]
+    column_sortable_list = [CardSet.name, CardSet.release_year]
+    column_default_sort = [(CardSet.release_year, False), (CardSet.name, False)]
 
 
-@register
-class PokemonAdmin(ModelAdmin):
-    model = Pokemon
-    icon = "fa-paw"
-    list_display = ["pokedex_id", "name", "is_baby", "origin_region"]
-    list_display_links = ["pokedex_id", "name"]
-    search_fields = ["name", "name_en", "name_ptbr"]
-    list_filter = ["is_baby", "origin_region"]
-    ordering = ["pokedex_id"]
-    fields = [
-        "pokedex_id",
-        "name",
-        "name_ptbr",
-        "name_en",
-        "name_es",
-        "name_jp",
-        "name_fr",
-        "name_kr",
-        "name_cn",
-        "name_de",
-        "name_it",
-        "is_baby",
-        "evolution_line_dex_id",
-        "evolution_line_position",
-        "origin_region",
-        "types",
-    ]
-    readonly_fields = ["pokedex_id"]
+class PokemonAdmin(ModelView, model=Pokemon):
+    name = "Pokémon"
+    name_plural = "Pokémon"
+    icon = "fa-solid fa-paw"
+    pk_endpoint = "pokedex_id"
+    column_list = [Pokemon.pokedex_id, Pokemon.name, Pokemon.name_ptbr, Pokemon.name_en, Pokemon.is_baby, Pokemon.origin_region]
+    column_searchable_list = [Pokemon.name, Pokemon.name_en, Pokemon.name_ptbr]
+    column_sortable_list = [Pokemon.pokedex_id, Pokemon.name]
+    column_default_sort = [(Pokemon.pokedex_id, False)]
 
 
-@register
-class TrainerCardAdmin(ModelAdmin):
-    model = TrainerCard
-    icon = "fa-id-card"
-    list_display = ["id", "name", "display_name", "language", "card_set", "quantity", "value"]
-    list_display_links = ["id", "name"]
-    search_fields = ["name", "display_name", "language", "number"]
-    list_filter = ["created_at", "owner_id"]
-    fields = [
-        "name", "display_name", "language", "card_set", "number", "condition",
-        "artist", "holo_type", "stamp",
-        "color", "body_text", "extra_name_text", "flavor_text", "rarity",
-        "is_acespec", "is_supporter", "is_tool", "is_stadium", "is_fossil",
-        "quantity", "value", "owner",
-    ]
-    readonly_fields = ["id", "created_at", "updated_at"]
+_CARD_FORM_EXCLUDED = [
+    PokemonCard.color_value,
+    PokemonCard.picture_path,
+    PokemonCard.pokemons_in_art,
+    PokemonCard.created_at,
+    PokemonCard.updated_at,
+]
 
 
-@register
-class EnergyCardAdmin(ModelAdmin):
-    model = EnergyCard
-    icon = "fa-id-card"
-    list_display = ["id", "name", "display_name", "energy_type", "is_special", "quantity", "value"]
-    list_display_links = ["id", "name"]
-    search_fields = ["name", "display_name", "energy_type", "number"]
-    list_filter = ["created_at", "owner_id"]
-    fields = [
-        "name", "display_name", "language", "energy_type", "is_special",
-        "energies_provided", "card_set", "number",
-        "condition", "artist", "holo_type", "stamp", "color", "body_text",
-        "extra_name_text", "flavor_text", "rarity", "quantity", "value", "owner",
-    ]
-    readonly_fields = ["id", "created_at", "updated_at"]
+class PokemonCardAdmin(ModelView, model=PokemonCard):
+    name = "Pokémon Card"
+    name_plural = "Pokémon Cards"
+    icon = "fa-solid fa-id-card"
+    column_list = [PokemonCard.id, PokemonCard.name, PokemonCard.display_name, PokemonCard.language, PokemonCard.holo_pattern, PokemonCard.quantity, PokemonCard.value]
+    column_searchable_list = [PokemonCard.name, PokemonCard.display_name, PokemonCard.number]
+    column_sortable_list = [PokemonCard.name, PokemonCard.created_at, PokemonCard.value]
+    column_default_sort = [(PokemonCard.created_at, True)]
+    column_filters = [PokemonCard.owner_id, PokemonCard.card_set_id, PokemonCard.language]
+    form_excluded_columns = _CARD_FORM_EXCLUDED + [PokemonCard.extra_data]
 
 
-@register
-class CardSetAdmin(ModelAdmin):
-    model = CardSet
-    icon = "fa-layer-group"
-    list_display = [
-        "id",
-        "name",
-        "code",
-        "language",
-        "series",
-        "ptcgo_code",
-        "display_card_total",
-        "real_card_total",
-        "release_year",
-    ]
-    list_display_links = ["id", "name"]
-    search_fields = ["name", "code", "ptcgo_code", "series", "language"]
-    list_filter = ["language", "series", "release_year"]
-    fields = [
-        "name",
-        "code",
-        "language",
-        "series",
-        "display_card_total",
-        "real_card_total",
-        "release_year",
-        "legalities",
-        "ptcgo_code",
-        "release_date",
-        "source_updated_at",
-        "images",
-        "list_of_images",
-    ]
-    readonly_fields = ["id"]
+class TrainerCardAdmin(ModelView, model=TrainerCard):
+    name = "Trainer Card"
+    name_plural = "Trainer Cards"
+    icon = "fa-solid fa-id-card"
+    column_list = [TrainerCard.id, TrainerCard.name, TrainerCard.display_name, TrainerCard.language, TrainerCard.quantity, TrainerCard.value]
+    column_searchable_list = [TrainerCard.name, TrainerCard.display_name, TrainerCard.number]
+    column_sortable_list = [TrainerCard.name, TrainerCard.created_at, TrainerCard.value]
+    column_default_sort = [(TrainerCard.created_at, True)]
+    column_filters = [TrainerCard.owner_id, TrainerCard.card_set_id, TrainerCard.language]
+    form_excluded_columns = _CARD_FORM_EXCLUDED
 
-# ===== SETUP FUNCTION =====
+
+class EnergyCardAdmin(ModelView, model=EnergyCard):
+    name = "Energy Card"
+    name_plural = "Energy Cards"
+    icon = "fa-solid fa-bolt"
+    column_list = [EnergyCard.id, EnergyCard.name, EnergyCard.display_name, EnergyCard.is_special, EnergyCard.is_acespec, EnergyCard.quantity, EnergyCard.value]
+    column_searchable_list = [EnergyCard.name, EnergyCard.display_name, EnergyCard.number]
+    column_sortable_list = [EnergyCard.name, EnergyCard.created_at, EnergyCard.value]
+    column_default_sort = [(EnergyCard.created_at, True)]
+    column_filters = [EnergyCard.owner_id, EnergyCard.card_set_id, EnergyCard.language]
+    form_excluded_columns = _CARD_FORM_EXCLUDED
+
+
+def _honeypot_page(error: str = "") -> str:
+    error_markup = f'<p style="color:#b91c1c">{error}</p>' if error else ""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Admin</title>
+<meta name="robots" content="noindex, nofollow"></head>
+<body style="font-family:system-ui,sans-serif;display:flex;justify-content:center;padding-top:15vh;background:#f4f6fb">
+  <form method="post" action="/admin" style="background:#fff;padding:2rem;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.08);width:min(20rem,90vw)">
+    <h1 style="font-size:1.25rem;margin-top:0">Admin</h1>
+    {error_markup}
+    <label>Username<input name="username" required style="display:block;width:100%;margin:.4rem 0 1rem;padding:.5rem;border:1px solid #ccc;border-radius:8px"></label>
+    <label>Password<input name="password" type="password" required style="display:block;width:100%;margin:.4rem 0 1rem;padding:.5rem;border:1px solid #ccc;border-radius:8px"></label>
+    <button type="submit" style="width:100%;padding:.55rem;border:0;border-radius:8px;background:#3157d5;color:#fff;cursor:pointer">Log in</button>
+  </form>
+</body>
+</html>"""
+
+
+def _register_honeypot(app) -> None:
+    async def honeypot(request: Request) -> Response:
+        if request.method == "POST":
+            client = request.client.host if request.client else "unknown"
+            logger.warning("Honeypot /admin login attempt from %s", client)
+            await asyncio.sleep(2)
+            return HTMLResponse(_honeypot_page("Invalid credentials."), status_code=400)
+        return HTMLResponse(_honeypot_page())
+
+    app.add_route("/admin", honeypot, methods=["GET", "POST"], include_in_schema=False)
+    app.add_route("/admin/{full_path:path}", honeypot, methods=["GET", "POST"], include_in_schema=False)
+
+
+def get_admin_path() -> str:
+    return os.getenv("ADMIN_PATH", "/admin").strip().strip("/") or "admin"
+
+
+def get_admin_base_url() -> str:
+    return f"/{get_admin_path()}"
+
+
 def setup_admin(app):
-    """Setup FastAdmin with custom configuration"""
-    # Create admin app
-    admin_app = fastapi_app(app)
-    
-    # Mount admin at /admin
-    app.mount("/admin", admin_app)
-    
-    print("✓ Admin panel mounted at /admin")
-    print("  • Users: /admin/user")
-    print("  • Cards: /admin/card")
-    
-    return admin_app
+    raw_path = get_admin_path()
+    base_url = f"/{raw_path}"
+
+    admin = Admin(
+        app,
+        sync_engine,
+        base_url=base_url,
+        title="TCG Collection Manager Admin",
+        authentication_backend=CardAdminAuthentication(get_session_secret_key()),
+    )
+    admin.add_view(UserAdmin)
+    admin.add_view(AdminUserAdmin)
+    admin.add_view(PokemonCardAdmin)
+    admin.add_view(TrainerCardAdmin)
+    admin.add_view(EnergyCardAdmin)
+    admin.add_view(CardSetAdmin)
+    admin.add_view(CardGroupAdmin)
+    admin.add_view(PokemonAdmin)
+
+    if raw_path != "admin":
+        _register_honeypot(app)
+        logger.info("Admin panel mounted at %s (honeypot decoy at /admin)", base_url)
+    else:
+        logger.warning(
+            "Admin panel mounted at /admin. Set ADMIN_PATH to a long random "
+            "path to mask the real admin URL behind the /admin honeypot."
+        )
+    return admin

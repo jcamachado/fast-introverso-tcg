@@ -62,6 +62,10 @@ async def authenticate_user(
         return None
     return user
 
+def get_session_secret_key() -> str:
+    return hashlib.sha256(_SESSION_SECRET_BYTES).hexdigest()
+
+
 def create_session_token(user_id: int, *, issued_at: Optional[int] = None) -> str:
     timestamp = int(time.time()) if issued_at is None else int(issued_at)
     payload = f"{int(user_id)}.{timestamp}"
@@ -148,6 +152,6 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
     return user
 
 async def get_current_admin_user(current_user: User = Depends(get_current_user)):
-    if not current_user.is_admin:
+    if not current_user.can_admin:
         raise HTTPException(status_code=403, detail="Admin privileges required")
     return current_user
