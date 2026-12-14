@@ -3,6 +3,7 @@ import uuid
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -21,6 +22,30 @@ from sqlalchemy.orm import relationship, synonym, validates
 from sqlalchemy.sql import func
 from app.database import Base
 from app.card_metadata import validate_energy_types
+
+
+user_follow_association = Table(
+    "user_follows",
+    Base.metadata,
+    Column(
+        "follower_id",
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "followed_id",
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    CheckConstraint(
+        "follower_id <> followed_id",
+        name="ck_user_follows_not_self",
+    ),
+    Index("ix_user_follows_followed_id", "followed_id"),
+)
+
 
 class User(Base):
     __tablename__ = "users"
@@ -63,6 +88,20 @@ class User(Base):
         "CardGroup",
         back_populates="owner",
         cascade="all, delete-orphan"
+    )
+    following = relationship(
+        "User",
+        secondary=user_follow_association,
+        primaryjoin=id == user_follow_association.c.follower_id,
+        secondaryjoin=id == user_follow_association.c.followed_id,
+        back_populates="followers",
+    )
+    followers = relationship(
+        "User",
+        secondary=user_follow_association,
+        primaryjoin=id == user_follow_association.c.followed_id,
+        secondaryjoin=id == user_follow_association.c.follower_id,
+        back_populates="following",
     )
 
     def __str__(self):
