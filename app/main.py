@@ -50,9 +50,11 @@ from app.pokedex import (
     pokemon_ids_in_name,
 )
 from app.card_updates import (
+    BulkCardUpdate,
     CardNameUpdate,
     CardQuantityUpdate,
     CardValueUpdate,
+    persist_bulk_card_update,
     persist_card_name,
     persist_card_quantity,
     persist_card_value,
@@ -205,6 +207,7 @@ CARD_SET_CATALOG_PATH = (
 class CardGridRequest(BaseModel):
     card_ids: List[PositiveInt] = Field(min_length=26, max_length=10_000)
     group_id: Optional[PositiveInt] = None
+    description: str = Field(default="", max_length=300)
 
 
 # Setup admin - wrap in try/except for safety
@@ -831,6 +834,7 @@ async def list_cards(
             "bulk_error": bulk_error,
             "user": current_user,
             "card_types": CARD_TYPES,
+            "card_conditions": CARD_CONDITIONS,
             "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
@@ -1107,11 +1111,7 @@ async def create_server_card_grid(
         rendered = await run_in_threadpool(
             create_card_grid,
             grid_cards,
-            description=(
-                selected_group.description or ""
-                if selected_group
-                else ""
-            ),
+            description=payload.description.strip(),
             store_name=current_user.store_name or "",
             instagram_handle=current_user.instagram_handle or "",
             x_handle=current_user.x_handle or "",
@@ -2188,6 +2188,27 @@ async def update_card_name(
         card_id,
         current_user.id,
         update.name,
+    )
+
+
+@cards_router.patch("/api/cards/bulk")
+async def bulk_update_cards(
+    update: BulkCardUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    condition = (update.condition or "").strip() or None
+    if condition is not None and condition not in CARD_CONDITIONS:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose one of the available card conditions.",
+        )
+    return await persist_bulk_card_update(
+        db,
+        update.card_ids,
+        current_user.id,
+        condition=condition,
+        value=update.value,
     )
 
 

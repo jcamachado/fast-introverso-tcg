@@ -1,5 +1,6 @@
 import re
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from app import main
@@ -54,6 +55,7 @@ def render_listing(cards):
             profile_image_path=None,
         ),
         card_types=main.CARD_TYPES,
+        card_conditions=main.CARD_CONDITIONS,
         pokemon_energy_types=main.POKEMON_ENERGY_TYPES,
         card_language_flags=main.CARD_LANGUAGE_FLAGS,
         card_language_flag_emojis=main.CARD_LANGUAGE_FLAG_EMOJIS,
@@ -190,6 +192,36 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('<script src="/static/card-inline-edit.js" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)
+
+    def test_grid_control_uses_custom_text_instead_of_group_description(self):
+        rendered = render_listing([make_card()])
+
+        self.assertIn('id="gridDescriptionModal"', rendered)
+        self.assertIn('id="gridDescriptionForm"', rendered)
+        self.assertIn('id="gridDescriptionInput"', rendered)
+        self.assertIn('placeholder="Optional text for the grid header"', rendered)
+        self.assertIn('id="confirmCreateGridButton"', rendered)
+        self.assertIn(">Create grid</span>", rendered)
+        self.assertNotIn("data-grid-description", rendered)
+
+    def test_portuguese_language_helper_is_available_before_lazy_grid_code(self):
+        cards_script = Path("static/cards.js").read_text(encoding="utf-8")
+        grid_script = Path("static/grid_effects.js").read_text(encoding="utf-8")
+
+        self.assertIn("function isPortugueseCardLanguage", cards_script)
+        self.assertNotIn("function isPortugueseCardLanguage", grid_script)
+
+    def test_bulk_edit_button_and_optional_condition_price_fields_render(self):
+        rendered = render_listing([make_card()])
+
+        self.assertIn('id="bulkEditCardsButton"', rendered)
+        self.assertIn('data-bs-target="#bulkEditCardsModal"', rendered)
+        self.assertIn('id="bulkEditCondition"', rendered)
+        self.assertIn('id="bulkEditValue"', rendered)
+        self.assertIn("Blank fields are left unchanged.", rendered)
+        self.assertIn("Near Mint, NM", rendered)
+        self.assertNotIn('id="bulkEditCondition" class="form-select" required', rendered)
+        self.assertNotIn('id="bulkEditValue" class="form-control" required', rendered)
 
 
 if __name__ == "__main__":

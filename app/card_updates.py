@@ -2,6 +2,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional
 
 from app.models import Card
 
@@ -16,6 +17,12 @@ class CardValueUpdate(BaseModel):
 
 class CardNameUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+
+
+class BulkCardUpdate(BaseModel):
+    card_ids: list[int] = Field(min_length=1, max_length=10_000)
+    condition: Optional[str] = Field(default=None, max_length=30)
+    value: Optional[float] = Field(default=None, ge=0)
 
 
 async def persist_card_quantity(
@@ -87,4 +94,51 @@ async def persist_card_name(
     return {
         "name": card.name,
         "display_name": card.display_name,
+    }
+
+
+async def persist_bulk_card_update(
+    db: AsyncSession,
+    card_ids: list[int],
+    owner_id: str,
+    *,
+    condition: Optional[str] = None,
+    value: Optional[float] = None,
+):
+    unique_ids = list(dict.fromkeys(card_ids))
+    if len(unique_ids) != len(card_ids):
+        raise HTTPException(
+            status_code=422,
+            detail="Selected card IDs must be unique.",
+        )
+    if condition is None and value is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Set a condition or value to update.",
+        )
+
+    result = await db.execute(
+        select(Card).where(
+            Card.id.in_(unique_ids),
+            Card.owner_id == owner_id,
+        )
+    )
+    cards = result.scalars().all()
+    if len(cards) != len(unique_ids):
+        raise HTTPException(
+            status_code=404,
+            detail="One or more selected cards were not found.",
+        )
+
+    for card in cards:
+        if condition is not None:
+            card.condition = condition
+        if value is not None:
+            card.value = value
+    await db.commit()
+    return {
+        "card_ids": unique_ids,
+        "condition": condition,
+        "value": value,
+        "count": len(cards),
     }

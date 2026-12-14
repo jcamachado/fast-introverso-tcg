@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from PIL import Image, ImageDraw
 from pydantic import ValidationError
@@ -18,6 +18,7 @@ from app.grid_renderer import (
     create_card_grid,
     is_portuguese_card_language,
 )
+from app import main
 from app.main import CardGridRequest, create_server_card_grid
 
 
@@ -201,6 +202,84 @@ class GridRendererTests(unittest.TestCase):
     def test_endpoint_rejects_client_sized_grids(self):
         with self.assertRaises(ValidationError):
             CardGridRequest(card_ids=list(range(1, 26)))
+
+    def test_grid_payload_accepts_text_and_limits_its_length(self):
+        payload = CardGridRequest(
+            card_ids=list(range(1, 27)),
+            description="My grid title",
+        )
+        self.assertEqual(payload.description, "My grid title")
+        with self.assertRaises(ValidationError):
+            CardGridRequest(
+                card_ids=list(range(1, 27)),
+                description="x" * 301,
+            )
+
+    def test_server_grid_uses_payload_text_not_group_description(self):
+        group = SimpleNamespace(
+            id=7,
+            description="Group description",
+            color="#B91C1C",
+        )
+        cards = [
+            SimpleNamespace(
+                id=card_id,
+                display_name=None,
+                name=f"Card {card_id}",
+                quantity=1,
+                picture_path=None,
+                condition=None,
+                value=0,
+                number=None,
+                language=None,
+                card_set=None,
+                group_id=7,
+            )
+            for card_id in range(1, 27)
+        ]
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: cards)
+                )
+            )
+        )
+        user = SimpleNamespace(
+            id="owner-uuid",
+            username="collector",
+            store_name=None,
+            instagram_handle=None,
+            x_handle=None,
+            display_name=None,
+            profile_image_path=None,
+            grid_language="en",
+        )
+        payload = CardGridRequest(
+            card_ids=list(range(1, 27)),
+            group_id=7,
+            description="Custom grid text",
+        )
+        rendered_options = {}
+
+        async def capture_render_options(_function, _cards, **options):
+            rendered_options.update(options)
+            raise RuntimeError("stop after capturing render arguments")
+
+        async def call_endpoint():
+            with patch.object(
+                main,
+                "get_owned_card_group",
+                new=AsyncMock(return_value=group),
+            ), patch.object(
+                main,
+                "run_in_threadpool",
+                side_effect=capture_render_options,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "capturing"):
+                    await create_server_card_grid(payload, db, user)
+
+        asyncio.run(call_endpoint())
+        self.assertEqual(rendered_options["description"], "Custom grid text")
 
 
 if __name__ == "__main__":

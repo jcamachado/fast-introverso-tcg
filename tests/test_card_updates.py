@@ -7,10 +7,12 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.card_updates import (
+    BulkCardUpdate,
     CardNameUpdate,
     CardQuantityUpdate,
     CardValueUpdate,
     persist_card_name,
+    persist_bulk_card_update,
     persist_card_quantity,
     persist_card_value,
 )
@@ -25,6 +27,88 @@ class CardUpdateTests(unittest.TestCase):
 
     def test_quantity_zero_is_valid(self):
         self.assertEqual(CardQuantityUpdate(quantity=0).quantity, 0)
+
+    def test_bulk_update_payload_allows_only_optional_condition_and_value(self):
+        payload = BulkCardUpdate(card_ids=[1, 2], condition=None, value=0)
+
+        self.assertEqual(payload.card_ids, [1, 2])
+        self.assertIsNone(payload.condition)
+        self.assertEqual(payload.value, 0)
+        with self.assertRaises(ValidationError):
+            BulkCardUpdate(card_ids=[], value=2)
+        with self.assertRaises(ValidationError):
+            BulkCardUpdate(card_ids=[1], value=-0.01)
+
+    def test_bulk_update_changes_only_non_empty_fields(self):
+        cards = [
+            SimpleNamespace(condition="Damaged, D", value=12.5),
+            SimpleNamespace(condition="Near Mint, NM", value=8.0),
+        ]
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: cards)
+                )
+            ),
+            commit=AsyncMock(),
+        )
+
+        result = asyncio.run(
+            persist_bulk_card_update(
+                db,
+                [1, 2],
+                "owner-uuid",
+                value=0,
+            )
+        )
+
+        self.assertEqual(result["count"], 2)
+        self.assertIsNone(result["condition"])
+        self.assertEqual(result["value"], 0)
+        self.assertEqual([card.condition for card in cards], ["Damaged, D", "Near Mint, NM"])
+        self.assertEqual([card.value for card in cards], [0, 0])
+        db.commit.assert_awaited_once()
+
+    def test_bulk_update_requires_a_field_and_rejects_duplicate_ids(self):
+        db = SimpleNamespace(execute=AsyncMock(), commit=AsyncMock())
+
+        with self.assertRaises(HTTPException) as no_fields:
+            asyncio.run(persist_bulk_card_update(db, [1], "owner-uuid"))
+        self.assertEqual(no_fields.exception.status_code, 422)
+
+        with self.assertRaises(HTTPException) as duplicate:
+            asyncio.run(
+                persist_bulk_card_update(
+                    db,
+                    [1, 1],
+                    "owner-uuid",
+                    condition="Near Mint, NM",
+                )
+            )
+        self.assertEqual(duplicate.exception.status_code, 422)
+        db.execute.assert_not_awaited()
+
+    def test_bulk_update_rejects_cards_not_owned_by_the_user(self):
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: [])
+                )
+            ),
+            commit=AsyncMock(),
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(
+                persist_bulk_card_update(
+                    db,
+                    [99],
+                    "owner-uuid",
+                    condition="Near Mint, NM",
+                )
+            )
+        self.assertEqual(error.exception.status_code, 404)
+        db.commit.assert_not_awaited()
 
     def test_card_name_payload_rejects_empty_or_long_values(self):
         with self.assertRaises(ValidationError):

@@ -501,25 +501,6 @@ function fitGridText(context, text, maxWidth) {
     return `${fitted}…`;
 }
 
-function isPortugueseCardLanguage(language) {
-    const normalized = String(language || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .trim()
-        .toLowerCase()
-        .replace(/_/g, "-")
-        .replace(/\s+/g, " ");
-    return new Set([
-        "pt",
-        "pt-br",
-        "portuguese",
-        "portugues",
-        "portuguese (brazil)",
-        "portugues (brasil)",
-        "brazilian portuguese"
-    ]).has(normalized);
-}
-
 function drawGridCardDetails(context, card, x, y, layout) {
     if (!layout.showCardDetails) return;
 

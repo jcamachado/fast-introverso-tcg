@@ -1,6 +1,9 @@
 let cardCheckboxes = Array.from(document.querySelectorAll(".select-checkbox"));
 const downloadGridButton = document.getElementById("downloadGridButton");
 const downloadGridLabel = document.getElementById("downloadGridLabel");
+const gridDescriptionInput = document.getElementById("gridDescriptionInput");
+const gridDescriptionModal = document.getElementById("gridDescriptionModal");
+const gridDescriptionForm = document.getElementById("gridDescriptionForm");
 const shareButton = document.getElementById("shareBtn");
 const shareForm = document.getElementById("shareForm");
 const selectedIdsInput = document.getElementById("selectedIds");
@@ -11,6 +14,14 @@ const selectedSummary = document.getElementById("selectedSummary");
 const actionStatus = document.getElementById("cardActionStatus");
 const selectAllCardsButton = document.getElementById("selectAllCardsButton");
 const selectAllCardsLabel = document.getElementById("selectAllCardsLabel");
+const bulkEditCardsButton = document.getElementById("bulkEditCardsButton");
+const bulkEditCardsModal = document.getElementById("bulkEditCardsModal");
+const bulkEditCardsForm = document.getElementById("bulkEditCardsForm");
+const bulkEditCardsCount = document.getElementById("bulkEditCardsCount");
+const bulkEditCondition = document.getElementById("bulkEditCondition");
+const bulkEditValue = document.getElementById("bulkEditValue");
+const bulkEditStatus = document.getElementById("bulkEditStatus");
+const bulkEditSubmitButton = document.getElementById("bulkEditSubmitButton");
 const groupOperationFeedback = document.getElementById("groupOperationFeedback");
 const addSelectedToGroupButton = document.getElementById("addSelectedToGroupButton");
 const addSelectedToGroupModal = document.getElementById("addSelectedToGroupModal");
@@ -125,6 +136,25 @@ function selectedCardIds() {
         .map((checkbox) => checkbox.dataset.id);
 }
 
+function isPortugueseCardLanguage(language) {
+    const normalized = String(language || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toLowerCase()
+        .replace(/_/g, "-")
+        .replace(/\s+/g, " ");
+    return new Set([
+        "pt",
+        "pt-br",
+        "portuguese",
+        "portugues",
+        "portuguese (brazil)",
+        "portugues (brasil)",
+        "brazilian portuguese"
+    ]).has(normalized);
+}
+
 function updateSelectionActions() {
     const count = selectedCards().length;
     const allSelected = cardCheckboxes.length > 0 && count === cardCheckboxes.length;
@@ -140,13 +170,14 @@ function updateSelectionActions() {
     );
     downloadGridButton.disabled = count === 0 || gridDownloadRunning;
     shareButton.disabled = count === 0;
+    bulkEditCardsButton.hidden = count === 0;
     addSelectedToGroupButton.hidden = count === 0;
     deleteSelectedButton.hidden = count === 0;
     downloadGridLabel.textContent = gridDownloadRunning
-        ? `Preparing grid${".".repeat(gridDownloadDots)}`
+        ? `Creating grid${".".repeat(gridDownloadDots)}`
         : count
-            ? `Download grid (${count})`
-            : "Download grid";
+            ? `Create grid (${count})`
+            : "Create grid";
 }
 
 function applyCardTypeFilter() {
@@ -252,10 +283,76 @@ async function addSelectedCardsToGroup(event) {
     }
 }
 
+async function bulkEditSelectedCards(event) {
+    event.preventDefault();
+    const ids = selectedCardIds().map(Number);
+    if (!ids.length) return;
+
+    const payload = { card_ids: ids };
+    const condition = bulkEditCondition.value.trim();
+    const value = bulkEditValue.value.trim();
+    if (condition) payload.condition = condition;
+    if (value) payload.value = Number(value);
+    if (!condition && !value) {
+        bulkEditStatus.textContent = "Choose a condition or enter a price to update.";
+        return;
+    }
+
+    bulkEditSubmitButton.disabled = true;
+    bulkEditStatus.textContent = "Updating selected cards…";
+    bulkEditStatus.classList.remove("text-danger");
+    bulkEditStatus.classList.add("text-muted");
+    try {
+        const response = await fetch("/api/cards/bulk", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.detail || "Could not update the selected cards.");
+        }
+
+        for (const cardId of result.card_ids) {
+            const card = findCardItem(cardId);
+            if (!card) continue;
+            if (result.condition !== null) {
+                card.dataset.cardCondition = result.condition;
+            }
+            if (result.value !== null) {
+                card.dataset.cardValue = String(result.value);
+                const quantity = Number(
+                    card.querySelector("[data-card-quantity]")?.textContent || 0
+                );
+                window.dispatchEvent(new CustomEvent("card-edit-saved", {
+                    detail: {
+                        id: String(cardId),
+                        quantity,
+                        value: result.value
+                    }
+                }));
+            }
+        }
+
+        setActionStatus(
+            `Updated ${result.count} selected card${result.count === 1 ? "" : "s"}.`,
+            "success"
+        );
+        bulkEditCardsForm.reset();
+        window.bootstrap.Modal.getOrCreateInstance(bulkEditCardsModal).hide();
+    } catch (error) {
+        bulkEditStatus.textContent = error.message;
+        bulkEditStatus.classList.remove("text-muted");
+        bulkEditStatus.classList.add("text-danger");
+    } finally {
+        bulkEditSubmitButton.disabled = false;
+    }
+}
+
 function startGridDownloadAnimation(cardCount) {
     const updateProgress = () => {
         const dots = ".".repeat(gridDownloadDots);
-        downloadGridLabel.textContent = `Preparing grid${dots}`;
+        downloadGridLabel.textContent = `Creating grid${dots}`;
         setActionStatus(`Preparing a grid of ${cardCount} cards${dots}`, "info");
     };
 
@@ -934,7 +1031,8 @@ async function downloadServerGrid(selected) {
             card_ids: selected.map((element) => Number(element.dataset.id)),
             group_id: downloadGridButton.dataset.gridGroupId
                 ? Number(downloadGridButton.dataset.gridGroupId)
-                : null
+                : null,
+            description: gridDescriptionInput.value.trim()
         })
     });
     if (!response.ok) {
@@ -969,13 +1067,15 @@ async function downloadServerGrid(selected) {
     };
 }
 
-async function downloadSelectedGrid() {
+async function downloadSelectedGrid(event) {
+    event?.preventDefault();
     const selected = selectedCards();
     if (!selected.length || gridDownloadRunning) return;
 
     gridDownloadRunning = true;
     updateSelectionActions();
     startGridDownloadAnimation(selected.length);
+    window.bootstrap.Modal.getOrCreateInstance(gridDescriptionModal).hide();
 
         let avatar = null;
         let cardImages = [];
@@ -1023,7 +1123,7 @@ async function downloadSelectedGrid() {
         }
 
             const header = {
-            description: downloadGridButton.dataset.gridDescription || "",
+            description: gridDescriptionInput.value.trim(),
             gridLanguage: downloadGridButton.dataset.gridLanguage || "pt-BR",
             storeName: downloadGridButton.dataset.gridStoreName || "",
             instagramHandle: downloadGridButton.dataset.gridInstagram || "",
@@ -1540,7 +1640,7 @@ selectAllCardsButton.addEventListener("click", () => {
     updateSelectionActions();
 });
 
-downloadGridButton.addEventListener("click", downloadSelectedGrid);
+gridDescriptionForm.addEventListener("submit", downloadSelectedGrid);
 shareButton.addEventListener("click", function () {
     const ids = selectedCardIds();
     if (!ids.length) return;
@@ -1573,5 +1673,18 @@ addToGroupName.addEventListener("input", () => {
     addToGroupError.hidden = true;
 });
 addSelectedToGroupForm.addEventListener("submit", addSelectedCardsToGroup);
+gridDescriptionModal.addEventListener("show.bs.modal", () => {
+    gridDescriptionInput.value = "";
+    window.setTimeout(() => gridDescriptionInput.focus(), 0);
+});
+bulkEditCardsModal.addEventListener("show.bs.modal", () => {
+    bulkEditCardsForm.reset();
+    bulkEditCardsCount.textContent =
+        `${selectedCardIds().length} selected card${selectedCardIds().length === 1 ? "" : "s"}`;
+    bulkEditStatus.textContent = "";
+    bulkEditStatus.classList.remove("text-danger");
+    bulkEditStatus.classList.add("text-muted");
+});
+bulkEditCardsForm.addEventListener("submit", bulkEditSelectedCards);
 
 applyCardTypeFilter();

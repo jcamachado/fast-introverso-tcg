@@ -566,12 +566,24 @@
                     <span id="selectAllCardsLabel">Select All</span>
                 </button>
                 <button
+                    id="bulkEditCardsButton"
+                    class="btn btn-outline-primary"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#bulkEditCardsModal"
+                    hidden
+                >
+                    <i class="bi bi-pencil-square me-1"></i>
+                    Edit cards
+                </button>
+                <button
                     id="downloadGridButton"
                     class="btn btn-outline-success"
                     type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#gridDescriptionModal"
                     data-grid-background-color="{{ selected_group.color if selected_group else '' }}"
                     data-grid-text-color="{{ group_color_text[selected_group.color] if selected_group else '' }}"
-                    data-grid-description="{{ selected_group.description if selected_group and selected_group.description else '' }}"
                     data-grid-group-id="{{ selected_group.id if selected_group else '' }}"
                     data-grid-language="{{ user.grid_language or 'pt-BR' }}"
                     data-grid-store-name="{{ user.store_name or '' }}"
@@ -582,7 +594,7 @@
                     disabled
                 >
                     <i class="bi bi-grid-3x3 me-1"></i>
-                    <span id="downloadGridLabel">Download grid</span>
+                    <span id="downloadGridLabel">Create grid</span>
                 </button>
                 <form id="shareForm" method="post" action="/cards/share" class="m-0">
                     <input type="hidden" name="selected_ids" id="selectedIds">
@@ -789,6 +801,106 @@
                 </div>
             </fieldset>
 
+        </div>
+    </div>
+
+    <div
+        class="modal fade"
+        id="gridDescriptionModal"
+        tabindex="-1"
+        aria-labelledby="gridDescriptionTitle"
+        aria-hidden="true"
+    >
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="gridDescriptionForm">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="gridDescriptionTitle">Create card grid</h2>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"
+                        ></button>
+                    </div>
+                    <div class="modal-body">
+                        <label class="form-label" for="gridDescriptionInput">Text to display in the grid header</label>
+                        <textarea
+                            id="gridDescriptionInput"
+                            class="form-control"
+                            rows="3"
+                            maxlength="300"
+                            placeholder="Optional text for the grid header"
+                        ></textarea>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">
+                            Cancel
+                        </button>
+                        <button id="confirmCreateGridButton" class="btn btn-success" type="submit">
+                            <i class="bi bi-grid-3x3 me-1"></i>
+                            Create grid
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div
+        class="modal fade"
+        id="bulkEditCardsModal"
+        tabindex="-1"
+        aria-labelledby="bulkEditCardsTitle"
+        aria-hidden="true"
+    >
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form id="bulkEditCardsForm">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5" id="bulkEditCardsTitle">Edit selected cards</h2>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Close"
+                        ></button>
+                    </div>
+                    <div class="modal-body">
+                        <p id="bulkEditCardsCount" class="text-muted"></p>
+                        <div class="mb-3">
+                            <label class="form-label" for="bulkEditCondition">Condition</label>
+                            <select id="bulkEditCondition" class="form-select">
+                                <option value="">Leave unchanged</option>
+                                {% for condition in card_conditions %}
+                                <option value="{{ condition }}">{{ condition }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="bulkEditValue">Price (R$)</label>
+                            <input
+                                id="bulkEditValue"
+                                class="form-control"
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                placeholder="Leave unchanged"
+                            >
+                        </div>
+                        <div id="bulkEditStatus" class="small text-danger" role="status" aria-live="polite"></div>
+                        <p class="form-text mb-0">Blank fields are left unchanged.</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">
+                            Cancel
+                        </button>
+                        <button id="bulkEditSubmitButton" class="btn btn-primary" type="submit">
+                            Apply changes
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
