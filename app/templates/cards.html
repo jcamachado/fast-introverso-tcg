@@ -432,6 +432,13 @@
         line-height: 1;
     }
 
+    #cardEditorModal .modal-header {
+        position: sticky;
+        top: 0;
+        z-index: 4;
+        background: var(--surface);
+    }
+
     .card-inline-status {
         min-height: 0;
         line-height: 1.1;
@@ -578,7 +585,7 @@
                     Edit cards
                 </button>
                 <button
-                    id="downloadGridButton"
+                    id="shareGridButton"
                     class="btn btn-outline-success"
                     type="button"
                     data-bs-toggle="modal"
@@ -594,16 +601,9 @@
                     data-grid-avatar="{{ '/static/' ~ user.profile_image_path if user.profile_image_path else '' }}"
                     disabled
                 >
-                    <i class="bi bi-grid-3x3 me-1"></i>
-                    <span id="downloadGridLabel">Create grid</span>
+                    <i class="bi bi-share me-1"></i>
+                    <span id="shareGridLabel">Share</span>
                 </button>
-                <form id="shareForm" method="post" action="/cards/share" class="m-0">
-                    <input type="hidden" name="selected_ids" id="selectedIds">
-                    <button type="button" id="shareBtn" class="btn btn-success" disabled>
-                        <i class="bi bi-share me-1"></i>
-                        Share selected
-                    </button>
-                </form>
                 <button
                     id="addSelectedToGroupButton"
                     class="btn btn-outline-primary"
@@ -851,7 +851,7 @@
             <div class="modal-content">
                 <form id="gridDescriptionForm">
                     <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="gridDescriptionTitle">Create card grid</h2>
+                        <h2 class="modal-title fs-5" id="gridDescriptionTitle">Share card grid</h2>
                         <button
                             type="button"
                             class="btn-close"
@@ -873,9 +873,9 @@
                         <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">
                             Cancel
                         </button>
-                        <button id="confirmCreateGridButton" class="btn btn-success" type="submit">
-                            <i class="bi bi-grid-3x3 me-1"></i>
-                            Create grid
+                        <button id="confirmShareGridButton" class="btn btn-success" type="submit">
+                            <i class="bi bi-share me-1" aria-hidden="true"></i>
+                            Share
                         </button>
                     </div>
                 </form>
@@ -1249,6 +1249,16 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h2 class="modal-title fs-5" id="cardEditorModalTitle">Edit card</h2>
+                    <button
+                        id="cardViewShareButton"
+                        class="btn btn-sm btn-outline-success ms-auto me-2"
+                        type="button"
+                        aria-label="Share this card as a grid"
+                        hidden
+                    >
+                        <i class="bi bi-share me-1" aria-hidden="true"></i>
+                        Share
+                    </button>
                     <button
                         type="button"
                         class="btn-close"

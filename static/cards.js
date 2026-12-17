@@ -1,12 +1,9 @@
 let cardCheckboxes = Array.from(document.querySelectorAll(".select-checkbox"));
-const downloadGridButton = document.getElementById("downloadGridButton");
-const downloadGridLabel = document.getElementById("downloadGridLabel");
+const shareGridButton = document.getElementById("shareGridButton");
+const shareGridLabel = document.getElementById("shareGridLabel");
 const gridDescriptionInput = document.getElementById("gridDescriptionInput");
 const gridDescriptionModal = document.getElementById("gridDescriptionModal");
 const gridDescriptionForm = document.getElementById("gridDescriptionForm");
-const shareButton = document.getElementById("shareBtn");
-const shareForm = document.getElementById("shareForm");
-const selectedIdsInput = document.getElementById("selectedIds");
 const deleteSelectedButton = document.getElementById("deleteSelectedButton");
 const deleteSelectedForm = document.getElementById("deleteSelectedForm");
 const deleteSelectedIdsInput = document.getElementById("deleteSelectedIds");
@@ -45,10 +42,13 @@ const cardEditorModal = document.getElementById("cardEditorModal");
 const cardEditorModalTitle = document.getElementById("cardEditorModalTitle");
 const cardEditorModalStatus = document.getElementById("cardEditorModalStatus");
 const cardEditorModalContent = document.getElementById("cardEditorModalContent");
+const cardViewShareButton = document.getElementById("cardViewShareButton");
 let gridDownloadRunning = false;
 let gridDownloadDots = 0;
 let gridDownloadTimer = null;
 let cardEditorRequestId = 0;
+let gridCardSelectionOverride = null;
+let showGridModalAfterViewClose = false;
 const lazyScriptPromises = new Map();
 
 function loadScriptOnce(source) {
@@ -171,16 +171,15 @@ function updateSelectionActions() {
         "aria-label",
         `${selectionAction} all cards currently shown`
     );
-    downloadGridButton.disabled = count === 0 || gridDownloadRunning;
-    shareButton.disabled = count === 0;
+    shareGridButton.disabled = count === 0 || gridDownloadRunning;
     bulkEditCardsButton.hidden = count === 0;
     addSelectedToGroupButton.hidden = count === 0;
     deleteSelectedButton.hidden = count === 0;
-    downloadGridLabel.textContent = gridDownloadRunning
-        ? `Creating grid${".".repeat(gridDownloadDots)}`
+    shareGridLabel.textContent = gridDownloadRunning
+        ? `Preparing share${".".repeat(gridDownloadDots)}`
         : count
-            ? `Create grid (${count})`
-            : "Create grid";
+            ? `Share (${count})`
+            : "Share";
 }
 
 function applyCardTypeFilter() {
@@ -358,7 +357,7 @@ async function bulkEditSelectedCards(event) {
 function startGridDownloadAnimation(cardCount) {
     const updateProgress = () => {
         const dots = ".".repeat(gridDownloadDots);
-        downloadGridLabel.textContent = `Creating grid${dots}`;
+        shareGridLabel.textContent = `Preparing share${dots}`;
         setActionStatus(`Preparing a grid of ${cardCount} cards${dots}`, "info");
     };
 
@@ -874,8 +873,8 @@ function createGridCanvas(
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Unable to create the grid canvas.");
 
-    const groupColor = downloadGridButton.dataset.gridBackgroundColor;
-    const groupTextColor = downloadGridButton.dataset.gridTextColor;
+    const groupColor = shareGridButton.dataset.gridBackgroundColor;
+    const groupTextColor = shareGridButton.dataset.gridTextColor;
     const styledHeader = {
         ...header,
         textColor: groupTextColor || "#1f2937"
@@ -1035,8 +1034,8 @@ async function downloadServerGrid(selected) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             card_ids: selected.map((element) => Number(element.dataset.id)),
-            group_id: downloadGridButton.dataset.gridGroupId
-                ? Number(downloadGridButton.dataset.gridGroupId)
+            group_id: shareGridButton.dataset.gridGroupId
+                ? Number(shareGridButton.dataset.gridGroupId)
                 : null,
             description: gridDescriptionInput.value.trim()
         })
@@ -1075,7 +1074,9 @@ async function downloadServerGrid(selected) {
 
 async function downloadSelectedGrid(event) {
     event?.preventDefault();
-    const selected = selectedCards();
+    const selected = gridCardSelectionOverride
+        ? gridCardSelectionOverride.map(findCardItem).filter(Boolean)
+        : selectedCards();
     if (!selected.length || gridDownloadRunning) return;
 
     gridDownloadRunning = true;
@@ -1130,16 +1131,16 @@ async function downloadSelectedGrid(event) {
 
             const header = {
             description: gridDescriptionInput.value.trim(),
-            gridLanguage: downloadGridButton.dataset.gridLanguage || "pt-BR",
-            storeName: downloadGridButton.dataset.gridStoreName || "",
-            instagramHandle: downloadGridButton.dataset.gridInstagram || "",
-            xHandle: downloadGridButton.dataset.gridX || "",
-                profileName: downloadGridButton.dataset.gridProfileName || ""
-            };
-            const gridEffectsPromise = cards.length <= 25
-                ? loadScriptOnce("/static/grid_effects.js")
-                : Promise.resolve();
-            avatar = await loadGridImage(downloadGridButton.dataset.gridAvatar);
+            gridLanguage: shareGridButton.dataset.gridLanguage || "pt-BR",
+            storeName: shareGridButton.dataset.gridStoreName || "",
+            instagramHandle: shareGridButton.dataset.gridInstagram || "",
+            xHandle: shareGridButton.dataset.gridX || "",
+            profileName: shareGridButton.dataset.gridProfileName || ""
+        };
+        const gridEffectsPromise = cards.length <= 25
+            ? loadScriptOnce("/static/grid_effects.js")
+            : Promise.resolve();
+        avatar = await loadGridImage(shareGridButton.dataset.gridAvatar);
             cardImages = await Promise.all(
                 cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
             );
@@ -1232,6 +1233,7 @@ async function downloadSelectedGrid(event) {
         energyIconImages.forEach(releaseGridImage);
         stopGridDownloadAnimation();
         gridDownloadRunning = false;
+        gridCardSelectionOverride = null;
         updateSelectionActions();
     }
 }
@@ -1507,6 +1509,8 @@ function updateCardListItem(cardElement, updatedCard) {
 
 async function loadCardEditor(cardId) {
     const requestId = ++cardEditorRequestId;
+    cardViewShareButton.hidden = true;
+    delete cardViewShareButton.dataset.cardId;
     cardEditorModalTitle.textContent = "Edit card";
     cardEditorModalContent.replaceChildren();
     setCardEditorStatus("Loading card editor...", "info");
@@ -1558,11 +1562,15 @@ async function showUpdatedCardDetails(cardId, updatedCard) {
 
     cardEditorModalTitle.textContent = updatedCard.display_name || updatedCard.name;
     cardEditorModalContent.replaceChildren(document.importNode(details, true));
+    cardViewShareButton.dataset.cardId = String(cardId);
+    cardViewShareButton.hidden = false;
     setCardEditorStatus();
 }
 
 async function showCardDetails(cardId, cardName) {
     const requestId = ++cardEditorRequestId;
+    cardViewShareButton.hidden = true;
+    delete cardViewShareButton.dataset.cardId;
     cardEditorModalTitle.textContent = cardName || "Card details";
     cardEditorModalContent.replaceChildren();
     setCardEditorStatus("Loading card details...", "info");
@@ -1586,6 +1594,8 @@ async function showCardDetails(cardId, cardName) {
         cardEditorModalTitle.textContent =
             page.querySelector("h1")?.textContent.trim() || cardName || "Card details";
         cardEditorModalContent.replaceChildren(document.importNode(details, true));
+        cardViewShareButton.dataset.cardId = String(cardId);
+        cardViewShareButton.hidden = false;
         setCardEditorStatus();
     } catch (error) {
         if (requestId === cardEditorRequestId) {
@@ -1684,12 +1694,21 @@ selectAllCardsButton.addEventListener("click", () => {
     updateSelectionActions();
 });
 
+shareGridButton.addEventListener("click", () => {
+    gridCardSelectionOverride = null;
+});
+cardViewShareButton.addEventListener("click", () => {
+    const cardId = cardViewShareButton.dataset.cardId;
+    if (!cardId) return;
+    gridCardSelectionOverride = [cardId];
+    showGridModalAfterViewClose = true;
+    window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).hide();
+});
 gridDescriptionForm.addEventListener("submit", downloadSelectedGrid);
-shareButton.addEventListener("click", function () {
-    const ids = selectedCardIds();
-    if (!ids.length) return;
-    selectedIdsInput.value = ids.join(",");
-    shareForm.submit();
+cardEditorModal.addEventListener("hidden.bs.modal", () => {
+    if (!showGridModalAfterViewClose) return;
+    showGridModalAfterViewClose = false;
+    window.bootstrap.Modal.getOrCreateInstance(gridDescriptionModal).show();
 });
 
 deleteSelectedButton.addEventListener("click", () => {

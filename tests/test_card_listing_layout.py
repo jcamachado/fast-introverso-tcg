@@ -280,13 +280,32 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_grid_control_uses_custom_text_instead_of_group_description(self):
         rendered = render_listing([make_card()])
 
+        self.assertIn('id="shareGridButton"', rendered)
+        self.assertIn(">Share</span>", rendered)
+        self.assertNotIn('id="downloadGridButton"', rendered)
+        self.assertNotIn('id="shareBtn"', rendered)
+        self.assertNotIn("Share selected", rendered)
         self.assertIn('id="gridDescriptionModal"', rendered)
         self.assertIn('id="gridDescriptionForm"', rendered)
         self.assertIn('id="gridDescriptionInput"', rendered)
         self.assertIn('placeholder="Optional text for the grid header"', rendered)
-        self.assertIn('id="confirmCreateGridButton"', rendered)
-        self.assertIn(">Create grid</span>", rendered)
+        self.assertIn('id="confirmShareGridButton"', rendered)
+        self.assertIn("Share card grid", rendered)
+        self.assertNotIn("Create grid", rendered)
+        self.assertNotIn("Create card grid", rendered)
+        self.assertNotIn("bi-grid-3x3 me-1", rendered)
         self.assertNotIn("data-grid-description", rendered)
+
+    def test_read_only_card_modal_has_a_share_action_in_sticky_header(self):
+        rendered = render_listing([make_card()])
+
+        self.assertIn('id="cardViewShareButton"', rendered)
+        self.assertIn('aria-label="Share this card as a grid"', rendered)
+        self.assertIn("#cardEditorModal .modal-header", rendered)
+        self.assertIn("position: sticky", rendered)
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn("gridCardSelectionOverride = [cardId]", script)
+        self.assertIn("showGridModalAfterViewClose", script)
 
     def test_portuguese_language_helper_is_available_before_lazy_grid_code(self):
         cards_script = Path("static/cards.js").read_text(encoding="utf-8")

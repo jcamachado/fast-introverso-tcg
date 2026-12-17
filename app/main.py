@@ -3,7 +3,6 @@ from fastapi import APIRouter, FastAPI, Request, Form, UploadFile, File, Depends
 from fastapi.responses import (
     HTMLResponse,
     RedirectResponse,
-    PlainTextResponse,
     StreamingResponse,
 )
 from fastapi.templating import Jinja2Templates
@@ -1071,52 +1070,6 @@ async def add_selected_cards_to_group(
         "group_text_color": CARD_GROUP_TEXT_COLORS.get(group.color, "#1f2937"),
         "count": len(cards),
     }
-
-
-@cards_router.post("/cards/share")
-async def share_cards(
-    request: Request,
-    selected_ids: Optional[List[int]] = Form(None),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    if not selected_ids:
-        return RedirectResponse(url="/cards", status_code=303)
-    
-    result = await db.execute(
-        select(Card)
-        .options(selectinload(Card.card_set))
-        .where(Card.id.in_(selected_ids), Card.owner_id == current_user.id)
-    )
-    cards = result.scalars().all()
-    
-    lines = []
-    for card in cards:
-        # Flatten all fields into a string
-        fields = [
-            card.name,
-            card.display_name or "",
-            card.language or "",
-            card.holo_pattern or "",
-            card.card_set.name if card.card_set else "",
-            card.number or "",
-            card.collection_number or "",
-            card.picture_path or "",
-            str(card.quantity),
-            f"R$ {card.value}",
-            json.dumps(card.extra_data) if card.extra_data else ""
-        ]
-        lines.append(" | ".join(fields))
-    
-    output = "\n".join(lines)
-    filename = f"shared_cards_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-    
-    # Save to file
-    os.makedirs("static/exports", exist_ok=True)
-    with open(f"static/exports/{filename}", "w") as f:
-        f.write(output)
-    
-    return PlainTextResponse(output, media_type="text/plain")
 
 
 def _resolve_grid_asset_path(relative_path: Optional[str]) -> Optional[Path]:
