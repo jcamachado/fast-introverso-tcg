@@ -300,7 +300,10 @@ class Card(Base):
     rarity = Column(String(50), nullable=True)
     release_year = Column(Integer, nullable=True)
     color_value = Column(JSON, nullable=True)
-    picture_path = Column(String(255), nullable=True)
+    front_img = Column(String(255), nullable=True)
+    picture_path = synonym("front_img")
+    back_img = Column(String(255), nullable=True)
+    gallery = Column(JSON, nullable=True, default=list)
     quantity = Column(Integer, default=1)
     value = Column(Float, default=0.0)
     is_acespec = Column(Boolean, nullable=False, default=False, server_default=false())
@@ -349,6 +352,17 @@ class Card(Base):
     def validate_card_energy_types(self, _key, value):
         del _key
         return validate_energy_types(value)
+
+    @validates("gallery")
+    def validate_card_gallery(self, _key, value):
+        del _key
+        if value is None:
+            return []
+        if not isinstance(value, list) or len(value) > 3:
+            raise ValueError("A card gallery can have at most three images.")
+        if any(not isinstance(image_path, str) or not image_path.strip() for image_path in value):
+            raise ValueError("Card gallery images must be non-empty paths.")
+        return [image_path.strip() for image_path in value]
 
 
 class PokemonCard(Card):

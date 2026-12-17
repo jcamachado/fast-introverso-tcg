@@ -41,10 +41,11 @@
                 {% include "_card_holo_fields.html" %}
             </div>
             <div class="form-group card-editor-media">
-                <label for="picture">Card image:</label>
-                {% if card.picture_path %}
+                {% set front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
+                <label class="form-label" for="picture">Card front image</label>
+                {% if front_image %}
                     <img
-                        src="/static/{{ card.picture_path }}"
+                        src="/static/{{ front_image }}"
                         class="card-editor-image"
                         alt="Current card image"
                         data-card-image-preview
@@ -58,7 +59,7 @@
                     <p class="form-text">No image yet.</p>
                 {% endif %}
                 <div class="card-editor-media-actions">
-                    {% if card.picture_path %}
+                    {% if front_image %}
                     <a
                         href="/cards/crop_card?card_id={{ card.id }}"
                         class="btn btn-sm btn-outline-primary"
@@ -67,8 +68,74 @@
                         Crop Image
                     </a>
                     {% endif %}
-                    <input id="picture" type="file" name="picture" class="form-control" accept="image/*">
+                    <div class="input-group input-group-sm card-editor-front-upload">
+                        <label class="btn btn-outline-primary mb-0" for="picture">
+                            <i class="bi bi-upload me-1"></i>
+                            Upload Card Front
+                        </label>
+                        <input
+                            id="pictureFileName"
+                            type="text"
+                            class="form-control"
+                            value="{{ front_image.split('/')[-1] if front_image else '' }}"
+                            placeholder="No file selected"
+                            readonly
+                            aria-label="Card front image name"
+                            data-card-image-upload-name
+                        >
+                        <input
+                            id="picture"
+                            type="file"
+                            name="picture"
+                            class="visually-hidden"
+                            accept="image/*"
+                            data-card-image-upload
+                        >
+                    </div>
                 </div>
+                {% set back_image = card.back_img if card.back_img is defined and card.back_img else '' %}
+                <div
+                    class="card-editor-back-upload mt-2"
+                    data-card-back-upload
+                    hidden
+                >
+                    <label class="form-label" for="backPicture">Card back image</label>
+                    <div class="input-group input-group-sm card-editor-front-upload">
+                        <label class="btn btn-outline-primary mb-0" for="backPicture">
+                            <i class="bi bi-upload me-1"></i>
+                            Upload Card Back
+                        </label>
+                        <input
+                            id="backPictureFileName"
+                            type="text"
+                            class="form-control"
+                            value="{{ back_image.split('/')[-1] if back_image else '' }}"
+                            placeholder="No file selected"
+                            readonly
+                            aria-label="Card back image name"
+                            data-card-image-upload-name
+                        >
+                        <input
+                            id="backPicture"
+                            type="file"
+                            name="back_picture"
+                            class="visually-hidden"
+                            accept="image/*"
+                            data-card-image-upload
+                            data-card-back-upload-input
+                        >
+                    </div>
+                </div>
+                <label
+                    id="addCardBackButton"
+                    class="btn btn-sm btn-outline-secondary w-100 mt-2"
+                    for="backPicture"
+                    role="button"
+                    tabindex="0"
+                >
+                    <i class="bi bi-plus-circle me-1"></i>
+                    Add Card Back
+                </label>
                 <div class="card-editor-media-checkboxes">
                     <div class="card-editor-checkboxes mb-3" data-card-fields="pokemon">
                         {% set checkbox_fields = [

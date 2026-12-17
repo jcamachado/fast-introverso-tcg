@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+
+{% block title %}Card Gallery - {{ card.display_name or card.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="mb-0">Card Gallery: {{ card.display_name or card.name }}</h1>
+    <a href="/cards/{{ card.id }}" class="btn btn-outline-secondary">Back to card</a>
+</div>
+
+<section class="surface p-4" data-card-gallery>
+    {% if images %}
+    <div class="row g-3">
+        {% for image in images %}
+        <figure
+            class="col-12 col-sm-6 col-lg-4 mb-0 card-gallery-item{% if loop.first %} is-default{% endif %}"
+            data-gallery-kind="{{ image.kind }}"
+        >
+            <img
+                src="/static/{{ image.path }}"
+                alt="{{ image.label }} image for {{ card.display_name or card.name }}"
+                class="card-gallery-image img-fluid rounded border"
+            >
+            <figcaption class="mt-2 text-center fw-semibold">{{ image.label }}</figcaption>
+        </figure>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-muted text-center p-5 bg-light rounded mb-0">No images available.</p>
+    {% endif %}
+</section>
+{% endblock %}

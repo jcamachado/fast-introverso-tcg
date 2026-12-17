@@ -8,11 +8,11 @@ from app import main
 CARD_FIELDS = (
     "card_type group_id name display_name extra_name_text value quantity rarity "
     "language release_year number_in_set condition artist hp level energy_types "
-    "holo_type holo_pattern stamp picture_path card_owner_id stage evolves_from "
-    "evolves_to body_text flavor_text extra_data energies_provided is_ex "
-    "is_big_ex is_mega is_v is_vmax is_vstar is_delta_species is_team_rocket "
-    "is_shiny is_radiant is_dark is_light is_acespec is_supporter is_tool "
-    "is_stadium is_fossil is_special"
+    "holo_type holo_pattern stamp picture_path front_img back_img gallery "
+    "card_owner_id stage evolves_from evolves_to body_text flavor_text "
+    "extra_data energies_provided is_ex is_big_ex is_mega is_v is_vmax "
+    "is_vstar is_delta_species is_team_rocket is_shiny is_radiant is_dark "
+    "is_light is_acespec is_supporter is_tool is_stadium is_fossil is_special"
 ).split()
 
 
@@ -65,6 +65,7 @@ class CardImagePreviewTests(unittest.TestCase):
 
         self.assertIn("No image yet.", rendered)
         self.assertNotIn("data-card-image-preview", rendered)
+        self.assertNotIn("data-card-back-preview", rendered)
 
     def test_editor_script_and_styles_define_the_lightbox(self):
         script = Path("static/card_editor.js").read_text(encoding="utf-8")
@@ -76,6 +77,31 @@ class CardImagePreviewTests(unittest.TestCase):
         self.assertIn(".card-editor-image-lightbox-img", styles)
         self.assertIn("max-width: calc(100vw", styles)
         self.assertIn("max-height: calc(100dvh", styles)
+
+    def test_edit_form_uploads_the_front_image_and_lists_add_back_action(self):
+        rendered = render_edit(make_card("uploads/card.jpg"))
+        script = Path("static/card_editor.js").read_text(encoding="utf-8")
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+
+        self.assertIn("Upload Card Front", rendered)
+        self.assertIn('id="pictureFileName"', rendered)
+        self.assertIn('value="card.jpg"', rendered)
+        self.assertIn('id="addCardBackButton"', rendered)
+        self.assertIn('for="backPicture"', rendered)
+        self.assertIn("Add Card Back", rendered)
+        self.assertIn("Upload Card Back", rendered)
+        self.assertIn('id="backPicture"', rendered)
+        self.assertIn('name="back_picture"', rendered)
+        self.assertIn('id="backPictureFileName"', rendered)
+        self.assertIn("data-card-back-upload", rendered)
+        self.assertNotIn("data-card-back-preview", rendered)
+        self.assertIn("initializeImageUpload", script)
+        self.assertIn("initializeCardBackUpload", script)
+        self.assertIn("data-card-image-upload-name", script)
+        self.assertIn("backUpload.hidden = false", script)
+        self.assertIn('addBackButton.addEventListener("keydown"', script)
+        self.assertIn(".card-editor-back-upload .input-group", styles)
+        self.assertIn("width: 100%", styles)
 
 
 if __name__ == "__main__":

@@ -426,6 +426,30 @@ async def update_profile(
 
     return RedirectResponse(url="/profile?saved=true", status_code=303)
 
+def get_card_front_image(card) -> Optional[str]:
+    return getattr(card, "front_img", None) or getattr(card, "picture_path", None)
+
+
+def set_card_front_image(card, path: Optional[str]) -> None:
+    if hasattr(card, "front_img") or not hasattr(card, "picture_path"):
+        card.front_img = path
+    if hasattr(card, "picture_path"):
+        card.picture_path = path
+
+
+def get_card_image_paths(card) -> List[str]:
+    paths: List[str] = []
+    candidates = [
+        get_card_front_image(card),
+        getattr(card, "back_img", None),
+        *(list(getattr(card, "gallery", None) or [])),
+    ]
+    for path in candidates:
+        if isinstance(path, str) and path.strip() and path not in paths:
+            paths.append(path)
+    return paths
+
+
 async def list_user_card_groups(db: AsyncSession, user_id: int):
     result = await db.execute(
         select(CardGroup)
@@ -830,10 +854,10 @@ async def list_cards(
     
     # Add image placeholder logic
     for card in cards:
-        if not card.picture_path or not os.path.exists(f"static/{card.picture_path}"):
-            card.has_image = False
-        else:
-            card.has_image = True
+        front_image = get_card_front_image(card)
+        card.has_image = bool(
+            front_image and os.path.exists(f"static/{front_image}")
+        )
         card.origin_region_name = origin_region_name_for_card(
             card_type=card.card_type,
             name=card.name,
@@ -1141,8 +1165,8 @@ async def create_server_card_grid(
         GridCard(
             name=getattr(card, "display_name", None) or card.name,
             quantity=card.quantity if card.quantity is not None else 0,
-            image_path=_resolve_grid_asset_path(card.picture_path),
-            has_image=bool(card.picture_path),
+            image_path=_resolve_grid_asset_path(get_card_front_image(card)),
+            has_image=bool(get_card_front_image(card)),
             condition=card.condition,
             price=getattr(card, "value", None),
             number=card_number_for_grid(card),
@@ -1284,7 +1308,7 @@ async def add_cards_from_images(
 
             db.add(PokemonCard(
                 name=name,
-                picture_path=f"uploads/{filename}",
+                front_img=f"uploads/{filename}",
                 color_value=color_value,
                 owner_id=current_user.id,
                 group_id=group.id if group else None,
@@ -1379,7 +1403,7 @@ async def crop_card_page(
         crop_card = result.scalar_one_or_none()
         if crop_card is None:
             raise HTTPException(status_code=404, detail="Card not found")
-        if _resolve_grid_asset_path(crop_card.picture_path) is None:
+        if _resolve_grid_asset_path(get_card_front_image(crop_card)) is None:
             raise HTTPException(status_code=404, detail="Card image not found")
 
     return templates.TemplateResponse(
@@ -1459,7 +1483,7 @@ async def save_cropped_cards(
                 image_file.write(content)
             cards.append(PokemonCard(
                 name=name,
-                picture_path=f"uploads/{filename}",
+                front_img=f"uploads/{filename}",
                 color_value=color_value,
                 owner_id=current_user.id,
                 group_id=group.id if group else None,
@@ -1514,7 +1538,7 @@ async def update_card_image(
             detail="The uploaded image could not be decoded safely.",
         ) from error
 
-    old_image_path = _resolve_grid_asset_path(card.picture_path)
+    old_image_path = _resolve_grid_asset_path(get_card_front_image(card))
     filename = f"{uuid.uuid4().hex}.jpg"
     file_path = os.path.join("static", "uploads", filename)
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
@@ -1522,7 +1546,7 @@ async def update_card_image(
     try:
         with open(file_path, "wb") as image_file:
             image_file.write(content)
-        card.picture_path = f"uploads/{filename}"
+        set_card_front_image(card, f"uploads/{filename}")
         card.color_value = color_value
         card.updated_at = datetime.utcnow()
         await db.commit()
@@ -1541,9 +1565,13 @@ async def update_card_image(
         except OSError:
             logger.exception("Could not remove replaced card image %s", old_image_path)
 
+    front_img = get_card_front_image(card)
     return {
         "card_id": card.id,
-        "picture_path": card.picture_path,
+        "picture_path": front_img,
+        "front_img": front_img,
+        "back_img": getattr(card, "back_img", None),
+        "gallery": list(getattr(card, "gallery", None) or []),
         "color_value": card.color_value,
     }
 
@@ -1723,7 +1751,7 @@ async def create_card(
     card_values = {
         **shared_card_fields,
         "color_value": color_value if picture_path else None,
-        "picture_path": picture_path,
+        "front_img": picture_path,
         "owner_id": current_user.id,
     }
     if selected_card_type == "pokemon":
@@ -1882,6 +1910,7 @@ async def edit_card(
     value: Optional[str] = Form(None),
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
+    back_picture: UploadFile = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -2026,16 +2055,48 @@ async def edit_card(
             ) from error
 
         # Delete old image if exists
-        if card.picture_path and os.path.exists(f"static/{card.picture_path}"):
-            os.remove(f"static/{card.picture_path}")
+        old_front_image = get_card_front_image(card)
+        if old_front_image and os.path.exists(f"static/{old_front_image}"):
+            os.remove(f"static/{old_front_image}")
         
         filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{picture.filename}"
         file_path = f"static/uploads/{filename}"
         with open(file_path, "wb") as f:
             f.write(content)
-        card.picture_path = f"uploads/{filename}"
+        set_card_front_image(card, f"uploads/{filename}")
         card.color_value = uploaded_color_value
-    
+
+    if back_picture and getattr(back_picture, "filename", None):
+        content = await back_picture.read()
+        try:
+            await run_in_threadpool(calculate_color_value, content)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=415,
+                detail="The uploaded back image could not be decoded safely.",
+            ) from error
+        try:
+            extension = card_image_extension(back_picture.content_type, content)
+        except ValueError:
+            extension = Path(back_picture.filename or "").suffix.lower()
+            if extension == ".jpeg":
+                extension = ".jpg"
+            if extension not in {
+                ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff",
+            }:
+                extension = ".jpg"
+
+        old_back_image = getattr(card, "back_img", None)
+        if old_back_image and os.path.exists(f"static/{old_back_image}"):
+            os.remove(f"static/{old_back_image}")
+
+        filename = f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}{extension}"
+        file_path = f"static/uploads/{filename}"
+        os.makedirs("static/uploads", exist_ok=True)
+        with open(file_path, "wb") as f:
+            f.write(content)
+        card.back_img = f"uploads/{filename}"
+
     card.updated_at = datetime.utcnow()
     if target_card_type != current_card_type:
         replacement_values = {
@@ -2056,7 +2117,9 @@ async def edit_card(
             "rarity": card.rarity,
             "release_year": card.release_year,
             "color_value": card.color_value,
-            "picture_path": card.picture_path,
+            "front_img": get_card_front_image(card),
+            "back_img": getattr(card, "back_img", None),
+            "gallery": list(getattr(card, "gallery", None) or []),
             "quantity": card.quantity,
             "value": card.value,
             "created_at": card.created_at,
@@ -2159,10 +2222,13 @@ async def edit_card(
                 pokemons=getattr(card, "pokemons_in_art", []),
             ),
             "color_value": card.color_value,
-            "picture_path": card.picture_path,
+            "picture_path": get_card_front_image(card),
+            "front_img": get_card_front_image(card),
+            "back_img": getattr(card, "back_img", None),
+            "gallery": list(getattr(card, "gallery", None) or []),
             "has_image": bool(
-                card.picture_path
-                and os.path.exists(f"static/{card.picture_path}")
+                get_card_front_image(card)
+                and os.path.exists(f"static/{get_card_front_image(card)}")
             ),
             "group": (
                 {
@@ -2218,9 +2284,61 @@ async def card_detail_page(
                 pokemons=card.pokemons_in_art,
             ),
             "has_image": bool(
-                card.picture_path
-                and os.path.exists(f"static/{card.picture_path}")
+                get_card_front_image(card)
+                and os.path.exists(f"static/{get_card_front_image(card)}")
             ),
+        },
+    )
+
+
+@cards_router.get("/cards/{card_id}/gallery", response_class=HTMLResponse)
+async def card_gallery_page(
+    request: Request,
+    card_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    result = await db.execute(
+        select(Card).where(
+            Card.id == card_id,
+            Card.owner_id == current_user.id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    front_img = getattr(card, "front_img", None) or getattr(card, "picture_path", None)
+    back_img = getattr(card, "back_img", None)
+    gallery_images = list(getattr(card, "gallery", None) or [])
+    if "application/json" in request.headers.get("accept", "").lower():
+        return {
+            "card_id": card.id,
+            "front_img": front_img,
+            "back_img": back_img,
+            "gallery": gallery_images,
+        }
+
+    images = []
+    if front_img:
+        images.append({"label": "Front", "path": front_img, "kind": "front"})
+    if back_img:
+        images.append({"label": "Back", "path": back_img, "kind": "back"})
+    for index, image_path in enumerate(gallery_images, start=1):
+        if image_path:
+            images.append({
+                "label": f"Gallery {index}",
+                "path": image_path,
+                "kind": "gallery",
+            })
+
+    return templates.TemplateResponse(
+        "card_gallery.html",
+        {
+            "request": request,
+            "user": current_user,
+            "card": card,
+            "images": images,
         },
     )
 
@@ -2306,9 +2424,11 @@ async def delete_card(
     if not card:
         raise HTTPException(status_code=404, detail="Card not found")
     
-    # Delete image if exists
-    if card.picture_path and os.path.exists(f"static/{card.picture_path}"):
-        os.remove(f"static/{card.picture_path}")
+    # Delete images if they exist
+    for image_path in get_card_image_paths(card):
+        absolute_path = f"static/{image_path}"
+        if os.path.exists(absolute_path):
+            os.remove(absolute_path)
     
     await db.delete(card)
     await db.commit()
@@ -2344,8 +2464,10 @@ async def delete_selected_cards(
         raise HTTPException(status_code=404, detail="One or more cards were not found.")
 
     for card in cards:
-        if card.picture_path and os.path.exists(f"static/{card.picture_path}"):
-            os.remove(f"static/{card.picture_path}")
+        for image_path in get_card_image_paths(card):
+            absolute_path = f"static/{image_path}"
+            if os.path.exists(absolute_path):
+                os.remove(absolute_path)
         await db.delete(card)
     await db.commit()
 

@@ -1077,6 +1077,7 @@
         data-sort-order="{{ sort_order }}"
     >
         {% for card in cards %}
+        {% set card_front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
         <div
             class="card-item"
             data-id="{{ card.id }}"
@@ -1094,7 +1095,7 @@
             data-card-condition="{{ card.condition or '' }}"
             data-card-region="{{ card.origin_region_name or '' }}"
             data-card-group-id="{{ card.group_id if card.group_id is not none else '' }}"
-            data-grid-image="{{ '/static/' ~ card.picture_path if card.has_image else '' }}"
+            data-grid-image="{{ '/static/' ~ card_front_image if card.has_image else '' }}"
         >
             <div class="card-top-actions">
                 <input
@@ -1146,7 +1147,7 @@
             {% if card.has_image %}
                 <img
                     data-card-image
-                    src="/static/{{ card.picture_path }}"
+                    src="/static/{{ card_front_image }}"
                     alt="{{ card.display_name or card.name }}"
                     loading="{{ 'eager' if loop.index <= 4 else 'lazy' }}"
                     decoding="async"

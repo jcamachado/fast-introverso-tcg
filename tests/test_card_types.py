@@ -118,6 +118,8 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
             quantity=2,
             value=4.5,
             picture_path="uploads/pikachu.jpg",
+            back_img="uploads/pikachu-back.jpg",
+            gallery=["uploads/pikachu-gallery.jpg"],
             body_text="Shared rules text",
         )
         db = SimpleNamespace(
@@ -169,6 +171,9 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(replacement.id, 90)
         self.assertEqual(replacement.body_text, "Shared rules text")
         self.assertEqual(replacement.picture_path, "uploads/pikachu.jpg")
+        self.assertEqual(replacement.front_img, "uploads/pikachu.jpg")
+        self.assertEqual(replacement.back_img, "uploads/pikachu-back.jpg")
+        self.assertEqual(replacement.gallery, ["uploads/pikachu-gallery.jpg"])
         self.assertEqual(replacement.quantity, 2)
         self.assertEqual(replacement.value, 0)
         self.assertEqual(replacement.energies_provided, 2)
@@ -359,10 +364,13 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
             "evolves_from",
             "evolves_to",
             "quantity",
-            "picture_path",
+            "front_img",
+            "back_img",
+            "gallery",
         ):
             with self.subTest(field=field):
                 self.assertIn(field, Card.__table__.columns)
+        self.assertNotIn("picture_path", Card.__table__.columns)
         self.assertNotIn("name_ptbr", Card.__table__.columns)
         self.assertNotIn("pokedex_id", Card.__table__.columns)
         self.assertNotIn("origin_region", Card.__table__.columns)

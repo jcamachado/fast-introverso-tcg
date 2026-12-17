@@ -212,6 +212,19 @@
     flex: 1 1 10rem;
 }
 
+.card-editor-front-upload {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.card-editor-back-upload[hidden] {
+    display: none;
+}
+
+.card-editor-back-upload .input-group {
+    width: 100%;
+}
+
 .card-editor-media-checkboxes {
     margin-top: 0.75rem;
 }

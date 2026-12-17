@@ -182,7 +182,9 @@ class PokemonAdmin(ModelView, model=Pokemon):
 
 _CARD_FORM_EXCLUDED = [
     PokemonCard.color_value,
-    PokemonCard.picture_path,
+    PokemonCard.front_img,
+    PokemonCard.back_img,
+    PokemonCard.gallery,
     PokemonCard.pokemons_in_art,
     PokemonCard.created_at,
     PokemonCard.updated_at,
