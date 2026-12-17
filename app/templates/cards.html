@@ -1163,7 +1163,7 @@
                         type="text"
                         class="card-title-edit-input"
                         data-card-name-edit
-                        value="{{ card.name }}"
+                        value="{{ card.display_name or card.name }}"
                         maxlength="100"
                         aria-label="Edit card name"
                     >
@@ -1290,6 +1290,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/cards.js" defer></script>
-<script src="/static/card-inline-edit.js" defer></script>
+<script src="/static/cards.js?v=2" defer></script>
+<script src="/static/card-inline-edit.js?v=2" defer></script>
 {% endblock %}

@@ -16,7 +16,8 @@ class CardValueUpdate(BaseModel):
 
 
 class CardNameUpdate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
 
 class BulkCardUpdate(BaseModel):
@@ -90,6 +91,37 @@ async def persist_card_name(
     card.name = normalized_name
     if not card.display_name:
         card.display_name = normalized_name
+    await db.commit()
+    return {
+        "name": card.name,
+        "display_name": card.display_name,
+    }
+
+
+async def persist_card_display_name(
+    db: AsyncSession,
+    card_id: int,
+    owner_id: str,
+    display_name: str,
+):
+    result = await db.execute(
+        select(Card).where(
+            Card.id == card_id,
+            Card.owner_id == owner_id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    normalized_name = display_name.strip()
+    if not normalized_name:
+        raise HTTPException(
+            status_code=422,
+            detail="Display name cannot be blank",
+        )
+
+    card.display_name = normalized_name
     await db.commit()
     return {
         "name": card.name,

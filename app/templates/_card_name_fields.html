@@ -1,7 +1,7 @@
 <div class="card-editor-name-row">
     <div class="form-group">
         <div class="d-flex align-items-center gap-2 mb-2">
-            <label class="mb-0" for="card-name">Card name{{ label_suffix|default('', true) }}</label>
+            <label class="mb-0" for="card-name">{{ card_name_label|default('Card name', true) }}{{ label_suffix|default('', true) }}</label>
             <span id="pokedex-id-indicator" class="badge text-bg-secondary" hidden></span>
         </div>
         <input

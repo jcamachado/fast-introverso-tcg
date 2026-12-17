@@ -33,7 +33,7 @@ function setInlineStatus(status, message, saved = false) {
 document.querySelectorAll(".card-item").forEach((card) => {
     let cardId = card.dataset.id;
     const nameInput = card.querySelector("[data-card-name-edit]");
-    let originalName = card.dataset.cardOriginalName || nameInput?.value || "";
+    let originalName = card.dataset.cardName || nameInput?.value || "";
     let nameSaving = false;
     const quantity = card.querySelector("[data-card-quantity]");
     const quantityButtons = Array.from(card.querySelectorAll("[data-quantity-step]"));
@@ -50,7 +50,7 @@ document.querySelectorAll(".card-item").forEach((card) => {
         const name = nameInput.value.trim();
         if (nameSaving) return;
         if (!name) {
-            nameInput.setCustomValidity("Card name cannot be blank.");
+            nameInput.setCustomValidity("Display name cannot be blank.");
             nameInput.reportValidity();
             return;
         }
@@ -66,17 +66,17 @@ document.querySelectorAll(".card-item").forEach((card) => {
             const response = await fetch(`/api/cards/${cardId}/name`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ name })
+                body: JSON.stringify({ display_name: name })
             });
             const result = await response.json();
             if (!response.ok) {
-                throw new Error(result.detail || "Could not update card name.");
+                throw new Error(result.detail || "Could not update card display name.");
             }
 
-            originalName = result.name;
+            originalName = result.display_name || result.name;
             card.dataset.cardOriginalName = result.name;
-            card.dataset.cardName = result.display_name || result.name;
-            nameInput.value = result.name;
+            card.dataset.cardName = originalName;
+            nameInput.value = originalName;
             nameInput.setCustomValidity("");
         } catch (error) {
             nameInput.setCustomValidity(error.message);

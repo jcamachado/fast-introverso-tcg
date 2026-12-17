@@ -84,7 +84,10 @@
     const borderColors = ["#35d07f", "#ff4d4f", "#4d79ff"];
 
     function imageBaseName(item) {
-        return item.file.name.replace(/\.[^.]+$/, "") || "Cropped Card";
+        return item.file.name.replace(
+            /\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/,
+            ""
+        ) || "Cropped Card";
     }
 
     function setBatchStatus(message, type = "info") {

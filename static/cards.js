@@ -1412,7 +1412,7 @@ function updateCardListItem(cardElement, updatedCard) {
     }
 
     const nameInput = cardElement.querySelector("[data-card-name-edit]");
-    if (nameInput) nameInput.value = updatedCard.name;
+    if (nameInput) nameInput.value = displayName;
     const checkbox = cardElement.querySelector(".select-checkbox");
     checkbox.dataset.id = updatedId;
     checkbox.setAttribute("aria-label", `Select ${displayName}`);
@@ -1517,7 +1517,7 @@ async function loadCardEditor(cardId) {
     window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).show();
 
     try {
-        const editorScriptPromise = loadScriptOnce("/static/card_editor.js");
+        const editorScriptPromise = loadScriptOnce("/static/card_editor.js?v=2");
         const response = await fetch(`/cards/edit/${encodeURIComponent(cardId)}`, {
             headers: { Accept: "text/html" }
         });

@@ -243,6 +243,21 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIsNotNone(name_input)
         self.assertNotIn("hidden", name_input.group(0))
 
+    def test_listed_card_name_uses_display_name(self):
+        rendered = render_listing([
+            make_card(name="Bisharp", display_name="Bisharp Display Name")
+        ])
+        name_input = re.search(r"<input[^>]*data-card-name-edit[^>]*>", rendered)
+
+        self.assertIsNotNone(name_input)
+        self.assertIn('value="Bisharp Display Name"', name_input.group(0))
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        inline_script = Path("static/card-inline-edit.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("if (nameInput) nameInput.value = displayName;", script)
+        self.assertIn("display_name: name", inline_script)
+
     def test_card_creation_actions_are_only_on_my_cards_page(self):
         navbar = Path("app/templates/base.html").read_text(encoding="utf-8")
         home = Path("app/templates/home.html").read_text(encoding="utf-8")
@@ -272,8 +287,8 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('decoding="async"', images[0])
         self.assertIn('loading="lazy"', images[4])
         self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js" defer></script>', rendered)
-        self.assertIn('<script src="/static/card-inline-edit.js" defer></script>', rendered)
+        self.assertIn('<script src="/static/cards.js?v=2" defer></script>', rendered)
+        self.assertIn('<script src="/static/card-inline-edit.js?v=2" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)
 

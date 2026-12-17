@@ -6,9 +6,17 @@
 <h1>Edit Card</h1>
 <div class="surface p-4">
     <form class="card-editor-form" method="post" enctype="multipart/form-data">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            <button id="detectCardButton" class="btn btn-outline-primary" type="button">
+                <i class="bi bi-magic me-1"></i>
+                Detect Card
+            </button>
+            <span id="detectCardStatus" class="form-text mb-0" role="status" aria-live="polite"></span>
+        </div>
         <div class="card-editor-edit-top">
             <div class="card-editor-primary-fields">
                 {% set label_suffix = ':' %}
+                {% set card_name_label = 'Card Pokemon' %}
                 {% set card_type_value = card.card_type %}
                 {% set show_type_change_help = true %}
                 {% set selected_group_ids = card.groups|default([], true)|map(attribute='id')|list %}
@@ -216,5 +224,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/card_editor.js"></script>
+<script src="/static/card_editor.js?v=2"></script>
 {% endblock %}

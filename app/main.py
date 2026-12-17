@@ -62,6 +62,7 @@ from app.card_updates import (
     CardQuantityUpdate,
     CardValueUpdate,
     persist_bulk_card_update,
+    persist_card_display_name,
     persist_card_name,
     persist_card_quantity,
     persist_card_value,
@@ -102,6 +103,7 @@ from app.crop_utils import (
     card_image_extension,
     card_name_from_filename,
     is_jpeg_upload,
+    parse_card_filename,
 )
 from app.profile_utils import normalize_social_handle, profile_image_extension
 from app.grid_renderer import GridCard, GridTooLargeError, create_card_grid
@@ -1286,11 +1288,14 @@ async def add_cards_from_images(
 
     try:
         for picture in pictures:
+            metadata = parse_card_filename(picture.filename or "")
             try:
                 name = card_name_from_filename(picture.filename or "")
             except ValueError:
                 ignored_count += 1
                 continue
+            if metadata is not None:
+                name = metadata.name
 
             content = await picture.read()
             try:
@@ -1306,14 +1311,19 @@ async def add_cards_from_images(
             with open(file_path, "wb") as image_file:
                 image_file.write(content)
 
-            db.add(PokemonCard(
-                name=name,
-                front_img=f"uploads/{filename}",
-                color_value=color_value,
-                owner_id=current_user.id,
-                group_id=group.id if group else None,
-                pokemons_in_art=await pokemon_for_card_name(db, name),
-            ))
+            card_values = {
+                "name": name,
+                "front_img": f"uploads/{filename}",
+                "color_value": color_value,
+                "owner_id": current_user.id,
+                "group_id": group.id if group else None,
+                "pokemons_in_art": await pokemon_for_card_name(db, name),
+            }
+            if metadata is not None and metadata.number is not None:
+                card_values["number"] = metadata.number
+            if metadata is not None and metadata.price is not None:
+                card_values["value"] = float(metadata.price)
+            db.add(PokemonCard(**card_values))
             added_count += 1
 
         if not added_count:
@@ -1465,7 +1475,9 @@ async def save_cropped_cards(
     os.makedirs("static/uploads", exist_ok=True)
 
     try:
-        for name, content, extension in uploads:
+        for (name, content, extension), raw_name in zip(uploads, names):
+            metadata = parse_card_filename(raw_name)
+            card_name = metadata.name if metadata is not None else name
             try:
                 color_value = await run_in_threadpool(
                     calculate_color_value, content
@@ -1481,14 +1493,19 @@ async def save_cropped_cards(
             written_paths.append(file_path)
             with open(file_path, "wb") as image_file:
                 image_file.write(content)
-            cards.append(PokemonCard(
-                name=name,
-                front_img=f"uploads/{filename}",
-                color_value=color_value,
-                owner_id=current_user.id,
-                group_id=group.id if group else None,
-                pokemons_in_art=await pokemon_for_card_name(db, name),
-            ))
+            card_values = {
+                "name": card_name,
+                "front_img": f"uploads/{filename}",
+                "color_value": color_value,
+                "owner_id": current_user.id,
+                "group_id": group.id if group else None,
+                "pokemons_in_art": await pokemon_for_card_name(db, card_name),
+            }
+            if metadata is not None and metadata.number is not None:
+                card_values["number"] = metadata.number
+            if metadata is not None and metadata.price is not None:
+                card_values["value"] = float(metadata.price)
+            cards.append(PokemonCard(**card_values))
 
         db.add_all(cards)
         await db.commit()
@@ -1659,6 +1676,7 @@ async def create_card(
     number: Optional[str] = Form(None),
     number_in_set: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
+    total_number: Optional[str] = Form(None),
     quantity: int = Form(1, ge=0),
     value: Optional[str] = Form(None),
     extra_data: Optional[str] = Form(None),
@@ -1685,6 +1703,11 @@ async def create_card(
     card_owner_id = parsed_form.card_owner_id
     hp = parsed_form.hp
     level = parsed_form.level
+    parsed_total = parse_optional_form_int(
+        total_number,
+        "Set card total",
+        minimum=0,
+    )
 
     selected_groups = await get_owned_card_groups(
         db,
@@ -1699,6 +1722,7 @@ async def create_card(
         code=set_code,
         language=language,
         release_year=parsed_form.release_year,
+        total_number=parsed_total,
     )
 
     # Handle image upload
@@ -1906,6 +1930,7 @@ async def edit_card(
     number: Optional[str] = Form(None),
     number_in_set: Optional[str] = Form(None),
     collection_number: Optional[str] = Form(None),
+    total_number: Optional[str] = Form(None),
     quantity: int = Form(1, ge=0),
     value: Optional[str] = Form(None),
     extra_data: Optional[str] = Form(None),
@@ -1951,6 +1976,11 @@ async def edit_card(
     card_owner_id = parsed_form.card_owner_id
     hp = parsed_form.hp
     level = parsed_form.level
+    parsed_total = parse_optional_form_int(
+        total_number,
+        "Set card total",
+        minimum=0,
+    )
 
     selected_groups = await get_owned_card_groups(
         db,
@@ -1965,6 +1995,7 @@ async def edit_card(
         code=set_code,
         language=language,
         release_year=parsed_form.release_year,
+        total_number=parsed_total,
     )
 
     # Update fields
@@ -2365,12 +2396,27 @@ async def update_card_name(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    return await persist_card_name(
-        db,
-        card_id,
-        current_user.id,
-        update.name,
-    )
+    if update.name is None and update.display_name is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a card name or display name.",
+        )
+    result = None
+    if update.name is not None:
+        result = await persist_card_name(
+            db,
+            card_id,
+            current_user.id,
+            update.name,
+        )
+    if update.display_name is not None:
+        result = await persist_card_display_name(
+            db,
+            card_id,
+            current_user.id,
+            update.display_name,
+        )
+    return result
 
 
 @cards_router.patch("/api/cards/bulk")

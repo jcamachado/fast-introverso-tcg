@@ -42,11 +42,18 @@
         return String(value || "").trim().toLocaleLowerCase();
     }
 
+    function normalizeTotalValue(value) {
+        const text = String(value || "").trim();
+        return /^\d+$/.test(text) ? String(Number(text)) : text;
+    }
+
     function initializeSetAutocomplete(root) {
         const setNameInput = root.querySelector("#set-name");
         const setCodeInput = root.querySelector("#set-code");
         const setTotalInput = root.querySelector("#total-number");
         const releaseYearInput = root.querySelector("#release-year");
+        const setNameDatalist = root.querySelector("#card-set-name-options");
+        const setCodeDatalist = root.querySelector("#card-set-code-options");
         const setNameOptions = Array.from(
             root.querySelectorAll("#card-set-name-options option")
         );
@@ -56,6 +63,23 @@
         if (!setNameInput || !setCodeInput) return;
 
         let autoFilledValues = null;
+
+        function filterOptionsByTotal(options, datalist, total) {
+            if (!datalist) return;
+            const expectedTotal = normalizeTotalValue(total);
+            datalist.replaceChildren(
+                ...options.filter((option) => (
+                    !expectedTotal
+                    || normalizeTotalValue(option.dataset.displayTotal || "") === expectedTotal
+                ))
+            );
+        }
+
+        function applyTotalSuggestionFilter() {
+            const total = setTotalInput ? setTotalInput.value : "";
+            filterOptionsByTotal(setNameOptions, setNameDatalist, total);
+            filterOptionsByTotal(setCodeOptions, setCodeDatalist, total);
+        }
 
         function setCatalogValues(option, source) {
             if (source === "name") {
@@ -75,6 +99,7 @@
                 total: setTotalInput?.value || "",
                 releaseYear: releaseYearInput?.value || ""
             };
+            applyTotalSuggestionFilter();
         }
 
         function clearPreviousAutofill() {
@@ -94,6 +119,7 @@
             }
             if (setNameInput.value === autoFilledValues.name) setNameInput.value = "";
             autoFilledValues = null;
+            applyTotalSuggestionFilter();
         }
 
         function syncCodeFromName() {
@@ -134,6 +160,11 @@
         setNameInput.addEventListener("change", syncCodeFromName);
         setCodeInput.addEventListener("input", syncNameFromCode);
         setCodeInput.addEventListener("change", syncNameFromCode);
+        if (setTotalInput) {
+            setTotalInput.addEventListener("input", applyTotalSuggestionFilter);
+            setTotalInput.addEventListener("change", applyTotalSuggestionFilter);
+        }
+        applyTotalSuggestionFilter();
     }
 
     function initializeCardGroupsPicker(root) {
@@ -489,6 +520,227 @@
         });
     }
 
+    const LOWERCASE_CARD_NAME_WORDS = new Set([
+        "a", "an", "and", "at", "da", "das", "de", "del", "do", "dos",
+        "for", "in", "la", "le", "of", "on", "or", "the", "to", "van", "von"
+    ]);
+
+    function cardFilenameStem(filename) {
+        const basename = String(filename || "")
+            .replace(/\\/g, "/")
+            .split("/")
+            .pop() || "";
+        const stem = basename
+            .replace(/\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/, "")
+            .replace(/\s*\(\d+\)$/, "");
+        return stem.replace(/^\d{8}[_-]\d{6}[_-]/, "");
+    }
+
+    function parseCardFilename(filename) {
+        const stem = cardFilenameStem(filename)
+            .replace(/[–—]/g, "-")
+            .replace(/\s+/g, " ")
+            .trim();
+        if (!stem) return null;
+
+        const fullMatch = stem.match(
+            /^(.+?)[\s_]*(\d+)\s*[_-]\s*(\d+)(?:[\s_]+(\d+(?:[.,]\d+)?))?$/
+        );
+        if (fullMatch) {
+            const name = fullMatch[1].trim();
+            if (!name) return null;
+            return {
+                name,
+                number: fullMatch[2],
+                total: fullMatch[3],
+                price: fullMatch[4] ? fullMatch[4].replace(",", ".") : null
+            };
+        }
+
+        const numberMatch = stem.match(/^(.+?)[\s_]+(\d+)$/);
+        if (numberMatch) {
+            const name = numberMatch[1].trim();
+            if (!name) return null;
+            return {
+                name,
+                number: numberMatch[2],
+                total: null,
+                price: null
+            };
+        }
+
+        return {
+            name: stem,
+            number: null,
+            total: null,
+            price: null
+        };
+    }
+
+    function normalizePokemonLookupName(name) {
+        return normalizePokemonName(String(name || ""))
+            .replace(/[.'’_\-:/]+/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+
+    function titleCaseCardNameWord(word) {
+        return String(word || "").replace(
+            /[A-Za-zÀ-ÖØ-öø-ÿ]+(?:['’][A-Za-zÀ-ÖØ-öø-ÿ]+)?/g,
+            (part) => part.charAt(0).toLocaleUpperCase()
+                + part.slice(1).toLocaleLowerCase()
+        );
+    }
+
+    function formatDetectedCardName(rawName, pokemonNames) {
+        const lookup = new Map();
+        const entries = [];
+        for (const pokemonName of pokemonNames) {
+            const canonical = String(pokemonName || "").trim();
+            const key = normalizePokemonLookupName(canonical);
+            if (!canonical || !key) continue;
+            if (!lookup.has(key)) {
+                lookup.set(key, canonical);
+                entries.push({ key, canonical });
+            }
+        }
+        entries.sort((left, right) => right.key.length - left.key.length);
+
+        const spacedName = String(rawName || "")
+            .replace(/_/g, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+        const fullKey = normalizePokemonLookupName(spacedName);
+        if (lookup.has(fullKey)) {
+            return { name: lookup.get(fullKey), matched: true };
+        }
+
+        const words = spacedName.split(" ").filter(Boolean);
+        const formattedWords = [];
+        let matchedName = false;
+        let index = 0;
+        while (index < words.length) {
+            let matchedEntry = null;
+            for (const entry of entries) {
+                const entryWords = entry.key.split(" ");
+                if (index + entryWords.length > words.length) continue;
+                const candidateKey = words
+                    .slice(index, index + entryWords.length)
+                    .map((word) => normalizePokemonLookupName(word))
+                    .join(" ");
+                if (candidateKey === entry.key) {
+                    matchedEntry = entry;
+                    break;
+                }
+            }
+            if (matchedEntry) {
+                formattedWords.push(matchedEntry.canonical);
+                matchedName = true;
+                index += matchedEntry.key.split(" ").length;
+                continue;
+            }
+            const word = words[index];
+            const lowerWord = word.toLocaleLowerCase();
+            if (
+                formattedWords.length > 0
+                && LOWERCASE_CARD_NAME_WORDS.has(lowerWord)
+            ) {
+                formattedWords.push(lowerWord);
+            } else {
+                formattedWords.push(titleCaseCardNameWord(word));
+            }
+            index += 1;
+        }
+        return { name: formattedWords.join(" "), matched: matchedName };
+    }
+
+    function setDetectedFieldValue(root, selector, value) {
+        const input = root.querySelector(selector);
+        if (!input) return;
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function updateCardFilenameDetectionStatus(root, detected) {
+        const status = root.querySelector(
+            "#cardFilenameDetectionStatus, #detectCardStatus"
+        );
+        if (!status) return;
+        status.textContent = detected
+            ? "Detected card details from filename."
+            : "Could not detect card details from the image filename.";
+    }
+
+    function applyCardFilenameDetection(root, filename) {
+        const parsed = parseCardFilename(filename);
+        if (!parsed) {
+            updateCardFilenameDetectionStatus(root, false);
+            return false;
+        }
+
+        const pokemonNames = Array.from(
+            root.querySelectorAll("#pokemon-name-options option")
+        ).map((option) => option.value);
+        const formatted = formatDetectedCardName(parsed.name, pokemonNames);
+        const hasFullNumbers = parsed.number !== null && parsed.total !== null;
+        if (!hasFullNumbers && !formatted.matched) {
+            updateCardFilenameDetectionStatus(root, false);
+            return false;
+        }
+
+        setDetectedFieldValue(root, "#card-name", formatted.name);
+        if (parsed.number !== null) {
+            setDetectedFieldValue(root, "#number-in-set", parsed.number);
+        }
+        if (parsed.total !== null) {
+            setDetectedFieldValue(root, "#total-number", parsed.total);
+        }
+        if (parsed.price !== null) {
+            setDetectedFieldValue(root, "#value", parsed.price);
+        }
+        updateCardFilenameDetectionStatus(root, true);
+        return true;
+    }
+
+    function applyCardFilenameOrNameDetection(root, filename) {
+        if (applyCardFilenameDetection(root, filename)) return true;
+        const cardName = root.querySelector("#card-name")?.value || "";
+        if (cardName.trim()) {
+            return applyCardFilenameDetection(root, cardName);
+        }
+        return false;
+    }
+
+    function initializeCardFilenameDetection(root) {
+        const autoDetect = Boolean(
+            root.matches?.("[data-card-filename-detect-on-upload]")
+            || root.querySelector?.("[data-card-filename-detect-on-upload]")
+        );
+        const fileInputs = root.querySelectorAll(
+            'input[type="file"][name="picture"], [data-card-filename-detect]'
+        );
+        for (const input of fileInputs) {
+            if (!autoDetect) continue;
+            input.addEventListener("change", () => {
+                const file = input.files && input.files[0];
+                if (file) applyCardFilenameOrNameDetection(root, file.name);
+            });
+        }
+
+        const detectButton = root.querySelector("#detectCardButton");
+        if (!detectButton) return;
+        detectButton.addEventListener("click", () => {
+            const frontInput = root.querySelector(
+                'input[type="file"][name="picture"]'
+            );
+            const selectedFile = frontInput?.files?.[0];
+            const nameField = root.querySelector("#pictureFileName");
+            const filename = selectedFile?.name || nameField?.value || "";
+            applyCardFilenameOrNameDetection(root, filename);
+        });
+    }
+
     function initializeCardEditor(root) {
         initializeLanguagePicker(root);
         initializeSetAutocomplete(root);
@@ -497,6 +749,7 @@
         initializeImagePreview(root);
         initializeImageUpload(root);
         initializeCardBackUpload(root);
+        initializeCardFilenameDetection(root);
 
         const cardTypeSelect = root.querySelector("#card-type");
         if (!cardTypeSelect) return;
@@ -604,6 +857,7 @@
         updateCardTypeFields();
     }
 
+    window.applyCardFilenameDetection = applyCardFilenameDetection;
     window.initializeCardEditor = initializeCardEditor;
 
     if (document.readyState === "loading") {
