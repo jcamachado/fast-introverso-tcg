@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block title %}Group list{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <h1 class="mb-1">Group list</h1>
+        <p class="text-muted mb-0">Manage the groups in your card collection.</p>
+    </div>
+    <a href="/cards" class="btn btn-outline-secondary">
+        <i class="bi bi-arrow-left me-1"></i>
+        My Cards
+    </a>
+</div>
+
+{% if updated %}
+<div class="alert alert-success" role="status">Group updated.</div>
+{% elif deleted %}
+<div class="alert alert-success" role="status">Group deleted.</div>
+{% elif group_edit_error %}
+<div class="alert alert-danger" role="alert">
+    {% if group_edit_error == "duplicate" %}
+    You already have a group with that name.
+    {% elif group_edit_error == "invalid" %}
+    Enter a group name of 1 to 50 characters.
+    {% elif group_edit_error == "description" %}
+    Group description must be 300 characters or fewer.
+    {% elif group_edit_error == "color" %}
+    Choose one of the available group colors.
+    {% else %}
+    Could not update this group.
+    {% endif %}
+</div>
+{% endif %}
+
+{% if groups %}
+<div class="d-grid gap-3">
+    {% for group in groups %}
+    <section class="surface p-3 p-md-4" aria-labelledby="group-title-{{ group.id }}">
+        <form method="post" action="/cards/groups/{{ group.id }}/edit">
+            <input type="hidden" name="return_to_group_list" value="true">
+            <div class="row g-3 align-items-start">
+                <div class="col-md-5">
+                    <label class="form-label" for="group-name-{{ group.id }}">Group name</label>
+                    <input
+                        id="group-name-{{ group.id }}"
+                        class="form-control"
+                        type="text"
+                        name="group_name"
+                        maxlength="50"
+                        value="{{ group.name }}"
+                        required
+                    >
+                    <h2 id="group-title-{{ group.id }}" class="visually-hidden">{{ group.name }}</h2>
+                </div>
+                <div class="col-md-7">
+                    <label class="form-label" for="group-description-{{ group.id }}">Description</label>
+                    <textarea
+                        id="group-description-{{ group.id }}"
+                        class="form-control"
+                        name="description"
+                        rows="2"
+                        maxlength="300"
+                    >{{ group.description or '' }}</textarea>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label" for="group-color-{{ group.id }}">Color</label>
+                    <select id="group-color-{{ group.id }}" class="form-select" name="color" required>
+                        {% for color in group_colors %}
+                        <option value="{{ color.value }}" {% if group.color == color.value %}selected{% endif %}>
+                            {{ color.name }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span
+                        class="badge rounded-pill"
+                        style="background-color: {{ group.color }}; color: {{ group_color_text[group.color] }}"
+                    >{{ group.name }}</span>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary" type="submit">
+                            <i class="bi bi-check2 me-1"></i>
+                            Save changes
+                        </button>
+                        <button
+                            class="btn btn-outline-danger"
+                            type="submit"
+                            form="delete-group-{{ group.id }}"
+                        >
+                            <i class="bi bi-trash me-1"></i>
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </form>
+        <form
+            id="delete-group-{{ group.id }}"
+            method="post"
+            action="/cards/groups/{{ group.id }}/delete"
+            onsubmit="return confirm('Delete this group? Cards will remain in your collection.')"
+        ></form>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<div class="surface p-4 text-center">
+    <p class="mb-2">You don't have any groups yet.</p>
+    <a href="/cards" class="btn btn-primary">Create a group in My Cards</a>
+</div>
+{% endif %}
+{% endblock %}

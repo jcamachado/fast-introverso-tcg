@@ -1,4 +1,6 @@
+import re
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -8,6 +10,43 @@ from app import main
 
 
 class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
+    def test_numeric_fields_use_text_inputs_without_spinner_controls(self):
+        template_fields = {
+            "release-year": Path(
+                "app/templates/_card_set_fields.html"
+            ).read_text(encoding="utf-8"),
+            "hp": Path(
+                "app/templates/_card_combat_fields.html"
+            ).read_text(encoding="utf-8"),
+            "level": Path(
+                "app/templates/_card_combat_fields.html"
+            ).read_text(encoding="utf-8"),
+            "card-owner-id": Path(
+                "app/templates/edit.html"
+            ).read_text(encoding="utf-8"),
+        }
+
+        for field_id, template in template_fields.items():
+            with self.subTest(field=field_id):
+                tag = re.search(
+                    rf"<input(?=[^>]*\bid=\"{re.escape(field_id)}\")[^>]*>",
+                    template,
+                    re.DOTALL,
+                )
+                self.assertIsNotNone(tag)
+                self.assertIn('type="text"', tag.group(0))
+                self.assertNotIn('type="number"', tag.group(0))
+
+    def test_quantity_input_is_half_width(self):
+        small_fields = Path(
+            "app/templates/_card_small_fields.html"
+        ).read_text(encoding="utf-8")
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+
+        self.assertIn('class="card-editor-quantity-input"', small_fields)
+        self.assertIn(".card-editor-small-fields .card-editor-quantity-input", styles)
+        self.assertIn("width: 50%", styles)
+
     def test_blank_optional_integer_is_none(self):
         self.assertIsNone(main.parse_optional_form_int("", "Pokédex ID"))
         self.assertIsNone(main.parse_optional_form_int(None, "Pokédex ID"))

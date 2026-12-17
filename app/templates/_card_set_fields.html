@@ -55,9 +55,9 @@
             <input
                 id="release-year"
                 class="card-editor-release-year-input"
-                type="number"
+                type="text"
+                inputmode="numeric"
                 name="release_year"
-                step="1"
                 maxlength="4"
                 value="{{ release_year_value|default('', true) }}"
             >

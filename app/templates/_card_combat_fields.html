@@ -3,9 +3,9 @@
         <label for="hp">HP{{ label_suffix|default('', true) }}</label>
         <input
             id="hp"
-            type="number"
+            type="text"
+            inputmode="numeric"
             name="hp"
-            step="1"
             value="{{ hp_value|default('', true) }}"
         >
     </div>
@@ -13,9 +13,9 @@
         <label for="level">Level{{ label_suffix|default('', true) }}</label>
         <input
             id="level"
-            type="number"
+            type="text"
+            inputmode="numeric"
             name="level"
-            step="1"
             value="{{ level_value|default('', true) }}"
         >
     </div>

@@ -38,6 +38,9 @@ const cardTypeFilterEmpty = document.getElementById("cardTypeFilterEmpty");
 const cardTypeFilters = Array.from(
     document.querySelectorAll("[data-card-type-filter]")
 );
+const priceFilterOperator = document.getElementById("priceFilterOperator");
+const priceFilterValue = document.getElementById("priceFilterValue");
+const pokemonRegionFilter = document.getElementById("pokemonRegionFilter");
 const cardEditorModal = document.getElementById("cardEditorModal");
 const cardEditorModalTitle = document.getElementById("cardEditorModalTitle");
 const cardEditorModalStatus = document.getElementById("cardEditorModalStatus");
@@ -186,9 +189,30 @@ function applyCardTypeFilter() {
             .filter((checkbox) => checkbox.checked)
             .map((checkbox) => checkbox.value)
     );
+    const rawPrice = priceFilterValue.value.trim();
+    const targetPrice = rawPrice ? Number(rawPrice) : null;
+    const operator = priceFilterOperator.value;
+    const selectedRegion = pokemonRegionFilter.value;
     let visibleCount = 0;
     for (const card of cardGrid.querySelectorAll(".card-item")) {
-        const hidden = !selectedTypes.has(card.dataset.cardType);
+        const price = Number(card.dataset.cardValue);
+        const matchesPrice = targetPrice === null
+            || (
+                Number.isFinite(price)
+                && (
+                    (operator === "=" && Math.abs(price - targetPrice) < 0.005)
+                    || (operator === ">" && price > targetPrice)
+                    || (operator === "<" && price < targetPrice)
+                )
+            );
+        const matchesRegion = !selectedRegion
+            || (
+                card.dataset.cardType === "pokemon"
+                && card.dataset.cardRegion === selectedRegion
+            );
+        const hidden = !selectedTypes.has(card.dataset.cardType)
+            || !matchesPrice
+            || !matchesRegion;
         card.hidden = hidden;
         if (hidden) {
             const checkbox = card.querySelector(".select-checkbox");
@@ -216,22 +240,6 @@ function updateGroupPickerSelection() {
     );
     addToGroupId.value = option ? option.dataset.groupId : "";
     confirmAddToGroupButton.disabled = !addToGroupId.value;
-}
-
-function updateCardGroupBadge(cardElement, group) {
-    let badge = cardElement.querySelector(".card-group-badge");
-    if (!badge) {
-        badge = document.createElement("span");
-        badge.className = "badge rounded-pill card-group-badge";
-        const checkbox = cardElement.querySelector(".select-checkbox");
-        checkbox.insertAdjacentElement("afterend", badge);
-    }
-
-    badge.textContent = group.group_name;
-    badge.title = group.group_name;
-    badge.setAttribute("aria-label", `Group: ${group.group_name}`);
-    badge.style.backgroundColor = group.group_color;
-    badge.style.color = group.group_text_color;
 }
 
 async function addSelectedCardsToGroup(event) {
@@ -268,8 +276,6 @@ async function addSelectedCardsToGroup(event) {
             checkbox.checked = false;
             if (shouldRemoveCards) {
                 cardElement.remove();
-            } else {
-                updateCardGroupBadge(cardElement, result);
             }
         });
         applyCardTypeFilter();
@@ -1392,6 +1398,7 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.dataset.cardQuantity = String(updatedCard.quantity);
     cardElement.dataset.cardValue = String(updatedCard.value);
     cardElement.dataset.cardCondition = updatedCard.condition || "";
+    cardElement.dataset.cardRegion = updatedCard.origin_region_name || "";
     cardElement.dataset.cardGroupId = updatedCard.group ? String(updatedCard.group.id) : "";
     cardElement.dataset.cardType = updatedCard.card_type;
     const typeBadge = cardElement.querySelector("[data-card-type-badge]");
@@ -1435,12 +1442,16 @@ function updateCardListItem(cardElement, updatedCard) {
     const languageTag = cardElement.querySelector("[data-card-language-tag]");
     if (languageTag) {
         const language = updatedCard.language || "";
-        languageTag.hidden = !language;
-        languageTag.title = language;
-        const label = languageTag.querySelector("[data-language-label]");
-        if (label) label.textContent = language;
         const flag = cardLanguageFlagPaths[language.trim().toLowerCase()];
         const emoji = cardLanguageFlagEmojis[language.trim().toLowerCase()];
+        languageTag.hidden = !flag && !emoji;
+        if (flag || emoji) {
+            languageTag.setAttribute("role", "img");
+            languageTag.setAttribute("aria-label", `Card language: ${language}`);
+        } else {
+            languageTag.removeAttribute("role");
+            languageTag.removeAttribute("aria-label");
+        }
         const image = languageTag.querySelector("[data-language-flag]");
         const emojiElement = languageTag.querySelector("[data-language-emoji]");
         if (flag && image) {
@@ -1479,17 +1490,6 @@ function updateCardListItem(cardElement, updatedCard) {
         valueInput.id = newValueId;
         const valueLabel = cardElement.querySelector(`label[for="${oldValueId}"]`);
         if (valueLabel) valueLabel.htmlFor = newValueId;
-    }
-
-    const existingGroupBadge = cardElement.querySelector(".card-group-badge");
-    if (updatedCard.group) {
-        updateCardGroupBadge(cardElement, {
-            group_name: updatedCard.group.name,
-            group_color: updatedCard.group.color,
-            group_text_color: updatedCard.group.text_color,
-        });
-    } else {
-        existingGroupBadge?.remove();
     }
 
     const currentGroupId = cardGrid.dataset.currentGroupId;
@@ -1561,6 +1561,39 @@ async function showUpdatedCardDetails(cardId, updatedCard) {
     setCardEditorStatus();
 }
 
+async function showCardDetails(cardId, cardName) {
+    const requestId = ++cardEditorRequestId;
+    cardEditorModalTitle.textContent = cardName || "Card details";
+    cardEditorModalContent.replaceChildren();
+    setCardEditorStatus("Loading card details...", "info");
+    window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).show();
+
+    try {
+        const response = await fetch(`/cards/${encodeURIComponent(cardId)}`, {
+            headers: { Accept: "text/html" }
+        });
+        if (
+            !response.ok ||
+            new URL(response.url).pathname !== `/cards/${cardId}`
+        ) {
+            throw new Error("Could not load card details.");
+        }
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const details = page.querySelector("section.surface");
+        if (!details) throw new Error("Could not load card details.");
+        if (requestId !== cardEditorRequestId) return;
+
+        cardEditorModalTitle.textContent =
+            page.querySelector("h1")?.textContent.trim() || cardName || "Card details";
+        cardEditorModalContent.replaceChildren(document.importNode(details, true));
+        setCardEditorStatus();
+    } catch (error) {
+        if (requestId === cardEditorRequestId) {
+            setCardEditorStatus(error.message, "danger");
+        }
+    }
+}
+
 async function saveCardFromEditor(event, cardId, form) {
     event.preventDefault();
     const submitButton = form.querySelector('[type="submit"]');
@@ -1604,6 +1637,14 @@ async function saveCardFromEditor(event, cardId, form) {
 cardGrid.addEventListener("click", (event) => {
     const cardElement = event.target.closest(".card-item");
     if (!cardElement || !cardGrid.contains(cardElement)) return;
+    const viewLink = event.target.closest("[data-card-view]");
+    if (viewLink) {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        showCardDetails(cardElement.dataset.id, cardElement.dataset.cardName);
+        return;
+    }
     if (event.target.closest("button, input, select, textarea, form, label")) return;
     const clickedLink = event.target.closest("a");
     if (clickedLink && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
@@ -1628,6 +1669,9 @@ cardCheckboxes.forEach((checkbox) => {
 cardTypeFilters.forEach((checkbox) => {
     checkbox.addEventListener("change", applyCardTypeFilter);
 });
+priceFilterOperator.addEventListener("change", applyCardTypeFilter);
+priceFilterValue.addEventListener("input", applyCardTypeFilter);
+pokemonRegionFilter.addEventListener("change", applyCardTypeFilter);
 
 cardGrid.addEventListener("submit", deleteCardFromList);
 

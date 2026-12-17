@@ -20,6 +20,7 @@ def make_card(**overrides):
         quantity=2,
         value=12.5,
         condition="Near Mint",
+        origin_region_name="Kanto",
         group_id=None,
         has_image=True,
         picture_path="uploads/charizard.jpg",
@@ -59,6 +60,7 @@ def render_listing(cards):
         pokemon_energy_types=main.POKEMON_ENERGY_TYPES,
         card_language_flags=main.CARD_LANGUAGE_FLAGS,
         card_language_flag_emojis=main.CARD_LANGUAGE_FLAG_EMOJIS,
+        pokemon_region_options=main.POKEMON_REGION_FILTER_OPTIONS,
     )
 
 
@@ -66,12 +68,18 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_pokemon_energy_icons_sit_beside_the_type_tag(self):
         rendered = render_listing([make_card()])
 
-        heading = rendered[rendered.index("data-card-type-badge"):]
-        heading = heading[: heading.index('class="card-set-number-row"')]
-        self.assertIn("Pokémon", heading)
-        self.assertIn("data-card-energy-types", heading)
-        self.assertIn("/static/template-imgs/energy-imgs/25px/fire.png", heading)
-        self.assertNotIn("data-card-energy-type-names", heading)
+        card_type_start = rendered.index('data-card-type="pokemon"')
+        top_actions_start = rendered.index('class="card-top-actions"', card_type_start)
+        top_actions = rendered[top_actions_start:rendered.index("</div>", top_actions_start)]
+        heading_start = rendered.index('class="card-heading-row"', top_actions_start)
+        heading = rendered[heading_start:rendered.index('class="card-set-number-row"', heading_start)]
+
+        self.assertIn("Pokémon", top_actions)
+        self.assertIn("data-card-type-badge", top_actions)
+        self.assertIn("data-card-energy-types", top_actions)
+        self.assertIn("/static/template-imgs/energy-imgs/25px/fire.png", top_actions)
+        self.assertNotIn("data-card-type-badge", heading)
+        self.assertNotIn("data-card-energy-types", heading)
         self.assertNotIn("data-card-energy-row", rendered)
         self.assertNotIn("<strong>Energy:</strong>", rendered)
 
@@ -80,12 +88,70 @@ class CardListingLayoutTests(unittest.TestCase):
             [make_card(card_type="energy", energy_types=["Rainbow"])]
         )
 
-        heading = rendered[rendered.index("data-card-type-badge"):]
-        heading = heading[: heading.index('class="card-set-number-row"')]
-        self.assertIn("Energy", heading)
-        self.assertIn("rainbow1.png", heading)
-        self.assertIn("rainbow2.png", heading)
-        self.assertNotIn("data-card-energy-type-names", heading)
+        card_type_start = rendered.index('data-card-type="energy"')
+        top_actions_start = rendered.index('class="card-top-actions"', card_type_start)
+        top_actions = rendered[top_actions_start:rendered.index("</div>", top_actions_start)]
+        self.assertIn("Energy", top_actions)
+        self.assertIn("rainbow1.png", top_actions)
+        self.assertIn("rainbow2.png", top_actions)
+
+    def test_group_names_are_not_shown_as_card_listing_badges(self):
+        rendered = render_listing([make_card()])
+
+        self.assertNotIn('class="badge rounded-pill card-group-badge"', rendered)
+
+    def test_listing_language_badge_shows_only_a_supported_icon(self):
+        rendered = render_listing([make_card(language="en")])
+        language_tag = rendered[
+            rendered.index('data-card-language-tag'):
+            rendered.index("</div>", rendered.index('data-card-language-tag'))
+        ]
+
+        self.assertIn("/static/template-imgs/flags/en-us.png", language_tag)
+        self.assertNotIn("data-language-label", rendered)
+        self.assertNotIn(">en</span>", rendered)
+
+    def test_listing_hides_language_badge_when_no_icon_is_available(self):
+        rendered = render_listing([make_card(language="unknown")])
+        language_tag_start = rendered.index('data-card-language-tag')
+        language_tag = rendered[
+            rendered.rfind("<span", 0, language_tag_start):
+            rendered.index("</span>", language_tag_start) + len("</span>")
+        ]
+
+        self.assertIn("hidden", language_tag)
+        self.assertNotIn("unknown", language_tag)
+
+    def test_price_and_pokemon_region_filters_are_available(self):
+        rendered = render_listing([
+            make_card(card_type="pokemon", origin_region_name="Kanto")
+        ])
+
+        self.assertIn('id="priceFilterOperator"', rendered)
+        for operator in ("=", ">", "<"):
+            self.assertIn(f'<option value="{operator}">', rendered)
+        self.assertIn('id="priceFilterValue"', rendered)
+        self.assertIn('id="pokemonRegionFilter"', rendered)
+        self.assertIn('<option value="Hisui">Hisui</option>', rendered)
+        self.assertIn('data-card-region="Kanto"', rendered)
+
+    def test_filter_logic_uses_price_operator_and_pokemon_region(self):
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+
+        self.assertIn(
+            'priceFilterOperator.addEventListener("change", applyCardTypeFilter)',
+            script,
+        )
+        self.assertIn(
+            'priceFilterValue.addEventListener("input", applyCardTypeFilter)',
+            script,
+        )
+        self.assertIn(
+            'pokemonRegionFilter.addEventListener("change", applyCardTypeFilter)',
+            script,
+        )
+        self.assertIn('card.dataset.cardType === "pokemon"', script)
+        self.assertIn('card.dataset.cardRegion === selectedRegion', script)
 
     def test_set_and_number_share_a_row(self):
         rendered = render_listing([make_card()])
@@ -187,6 +253,13 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertNotIn('href="/cards/create"', home)
         self.assertIn('href="/cards/create{% if selected_group %}', cards)
         self.assertIn('href="/cards/add-images{% if selected_group %}', cards)
+
+    def test_listing_has_eye_action_for_modal_card_details(self):
+        rendered = render_listing([make_card()])
+
+        self.assertIn('data-card-view', rendered)
+        self.assertIn('class="bi bi-eye"', rendered)
+        self.assertIn('title="View Charizard"', rendered)
 
     def test_listing_images_and_scripts_are_loaded_progressively(self):
         cards = [make_card(id=index) for index in range(1, 6)]

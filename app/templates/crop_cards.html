@@ -258,24 +258,25 @@
 <input id="cropTargetCardId" type="hidden" value="{{ crop_card.id if crop_card else '' }}">
 <input id="cropTargetImageUrl" type="hidden" value="{{ '/static/' ~ crop_card.picture_path if crop_card else '' }}">
 <input id="cropTargetName" type="hidden" value="{{ (crop_card.display_name or crop_card.name) if crop_card else '' }}">
+<input id="cropTargetGroupId" type="hidden" value="{{ selected_group.id if selected_group else '' }}">
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
         <h1 class="mb-1">
-            {% if crop_card %}Crop image: {{ crop_card.display_name or crop_card.name }}{% else %}Crop Card Image{% endif %}
+            {% if crop_card %}Crop image: {{ crop_card.display_name or crop_card.name }}{% else %}Crop Images and Add Cards{% endif %}
         </h1>
         <p class="text-muted mb-0">
             {% if crop_card %}
             Adjust the crop and save it to replace this card's image.
             {% else %}
-            Upload an image to detect and straighten a Pokemon card.
+            Upload one or more images, crop the detected card outlines, then save them as cards.
             {% endif %}
         </p>
     </div>
 
-    <a href="{{ '/cards/' ~ crop_card.id if crop_card else '/cards' }}" class="btn btn-outline-secondary">
+    <a href="{{ '/cards/' ~ crop_card.id if crop_card else ('/cards?group_id=' ~ selected_group.id if selected_group else '/cards') }}" class="btn btn-outline-secondary">
         <i class="bi bi-arrow-left"></i>
-        {% if crop_card %}Back to Card{% else %}Back to Cards{% endif %}
+            {% if crop_card %}Back to Card{% else %}Back to My Cards{% endif %}
     </a>
 </div>
 
@@ -285,7 +286,7 @@
 
 <div id="imageUploadField" class="mb-3">
     <label for="fileInput" class="form-label">Choose Images</label>
-    <input id="fileInput" class="form-control" type="file" accept="image/jpeg,image/png" multiple>
+    <input id="fileInput" class="form-control" type="file" accept="image/jpeg,image/png,image/webp" multiple>
 </div>
 
 <div id="batchToolbar" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 hidden">

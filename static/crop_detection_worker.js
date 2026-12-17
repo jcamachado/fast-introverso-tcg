@@ -25,6 +25,25 @@ function quadAspectRatio(points) {
     return ((top + bottom) / 2) / ((left + right) / 2);
 }
 
+function quadScreenRotationDegrees(points) {
+    const deviations = points.map((point, index) => {
+        const next = points[(index + 1) % points.length];
+        const angle = Math.abs(
+            Math.atan2(next.y - point.y, next.x - point.x) * 180 / Math.PI
+        ) % 90;
+        return Math.min(angle, 90 - angle);
+    });
+    return Math.max(...deviations);
+}
+
+function minimumQuadSideLength(points) {
+    return Math.min(
+        ...points.map((point, index) =>
+            distance(point, points[(index + 1) % points.length])
+        )
+    );
+}
+
 function expandQuad(points, factor) {
     const center = points.reduce((value, point) => ({
         x: value.x + point.x / points.length,
@@ -58,11 +77,24 @@ self.onmessage = async function (event) {
         const cv = self.cv;
         const input = event.data;
         const mat = cv.matFromImageData(input.imageData);
+        const cardDimensions = self.POKEMON_CARD_DIMENSIONS;
+        const minOutlineDimensionPx = cardDimensions.minOutlineDimensionPx;
 
         if (input.action === "crop") {
             const points = input.quad;
-            const outputWidth = self.POKEMON_CARD_DIMENSIONS.cropOutputWidthPx;
-            const outputHeight = self.POKEMON_CARD_DIMENSIONS.cropOutputHeightPx;
+            if (
+                minimumQuadSideLength(points) < minOutlineDimensionPx
+            ) {
+                mat.delete();
+                self.postMessage({
+                    type: "crop-error",
+                    error:
+                        `Every crop edge must be at least ${minOutlineDimensionPx} pixels long.`
+                });
+                return;
+            }
+            const outputWidth = cardDimensions.cropOutputWidthPx;
+            const outputHeight = cardDimensions.cropOutputHeightPx;
             const sourcePoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
                 points[0].x, points[0].y,
                 points[1].x, points[1].y,
@@ -201,9 +233,11 @@ self.onmessage = async function (event) {
             cv.MORPH_CLOSE,
             kernel
         );
-        const targetAspect = self.POKEMON_CARD_DIMENSIONS.aspectRatio;
+        const targetAspect = cardDimensions.aspectRatio;
         const maxAspectRatioError =
-            self.POKEMON_CARD_DIMENSIONS.maxDetectionAspectRatioError;
+            cardDimensions.maxDetectionAspectRatioError;
+        const maxScreenRotationDegrees =
+            cardDimensions.maxScreenRotationDegrees;
 
         function findCandidateQuads(edgeMask) {
             const contours = new cv.MatVector();
@@ -224,7 +258,10 @@ self.onmessage = async function (event) {
             for (let i = 0; i < contours.size(); i++) {
                 const contour = contours.get(i);
                 const area = cv.contourArea(contour);
-                if (area >= 2500) {
+                const minimumContourArea = (
+                    minOutlineDimensionPx * minOutlineDimensionPx
+                ) / (scaleX * scaleY);
+                if (area >= minimumContourArea) {
                     const perimeter = cv.arcLength(contour, true);
                     const approximation = new cv.Mat();
                     cv.approxPolyDP(
@@ -251,14 +288,21 @@ self.onmessage = async function (event) {
                         const ratio = quadAspectRatio(quad);
                         const ratioError =
                             Math.abs(ratio - targetAspect) / targetAspect;
-                        if (ratioError <= maxAspectRatioError && area > bestArea) {
-                            bestQuad = quad;
-                            bestArea = area;
-                        }
-                        if (ratioError <= maxAspectRatioError) {
+                        const screenRotation = quadScreenRotationDegrees(quad);
+                        const minDimension = minimumQuadSideLength(quad);
+                        const validCardOutline =
+                            ratioError <= maxAspectRatioError
+                            && screenRotation <= maxScreenRotationDegrees
+                            && minDimension >= minOutlineDimensionPx;
+
+                        if (validCardOutline) {
+                            if (area > bestArea) {
+                                bestQuad = quad;
+                                bestArea = area;
+                            }
                             nearbyQuads.push({ quad: quad, area: area });
+                            allQuads.push({ quad: quad, area: area });
                         }
-                        allQuads.push({ quad: quad, area: area });
                     }
                     approximation.delete();
                 }
@@ -493,7 +537,13 @@ self.onmessage = async function (event) {
             if (!quad || candidates.length >= 3) return;
             const aspectRatioError =
                 Math.abs(quadAspectRatio(quad) - targetAspect) / targetAspect;
-            if (aspectRatioError > maxAspectRatioError) return;
+            if (
+                aspectRatioError > maxAspectRatioError
+                || quadScreenRotationDegrees(quad) > maxScreenRotationDegrees
+                || minimumQuadSideLength(quad) < minOutlineDimensionPx
+            ) {
+                return;
+            }
             const validAgainstExisting = candidates.every((candidate) => {
                 if (!candidate) return false;
 

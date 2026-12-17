@@ -37,6 +37,7 @@ from app.models import (
     AdminUser,
     Card,
     CardGroup,
+    card_group_association,
     CardSet,
     EnergyCard,
     PokemonCard,
@@ -48,6 +49,13 @@ from app.pokedex import (
     POKEDEX_BY_ID,
     POKEMON_NAME_OPTIONS,
     pokemon_ids_in_name,
+)
+from app.pokemon_regions import (
+    POKEDEX_GENERATION_BY_ID,
+    POKEDEX_GENERATION_RANGES,
+    POKEMON_REGION_FILTER_OPTIONS,
+    origin_region_for_card,
+    origin_region_name_for_card,
 )
 from app.card_updates import (
     BulkCardUpdate,
@@ -494,20 +502,32 @@ async def get_owned_card_groups(
 
 
 def seed_pokemon_catalog(sync_conn) -> None:
+    pokemon_table = Pokemon.__table__
     existing_ids = set(
-        sync_conn.execute(text("SELECT pokedex_id FROM pokemons")).scalars()
+        sync_conn.execute(select(pokemon_table.c.pokedex_id)).scalars()
     )
     new_pokemon = [
         {
             "pokedex_id": pokedex_id,
             "name": name,
             "name_en": name,
+            "origin_region": POKEDEX_GENERATION_BY_ID.get(pokedex_id),
         }
         for pokedex_id, name in POKEDEX_BY_ID.items()
         if pokedex_id not in existing_ids
     ]
     if new_pokemon:
-        sync_conn.execute(Pokemon.__table__.insert(), new_pokemon)
+        sync_conn.execute(pokemon_table.insert(), new_pokemon)
+
+    for first_id, last_id, generation in POKEDEX_GENERATION_RANGES:
+        sync_conn.execute(
+            pokemon_table.update()
+            .where(
+                pokemon_table.c.pokedex_id.between(first_id, last_id),
+                pokemon_table.c.origin_region.is_(None),
+            )
+            .values(origin_region=generation)
+        )
 
 
 def seed_card_set_catalog(sync_conn) -> None:
@@ -765,7 +785,11 @@ async def list_cards(
     )
     card_query = (
         select(Card)
-        .options(selectinload(Card.group), selectinload(Card.card_set))
+        .options(
+            selectinload(Card.group),
+            selectinload(Card.card_set),
+            selectinload(Card.pokemons_in_art),
+        )
         .where(Card.owner_id == current_user.id)
     )
     if selected_group is not None:
@@ -811,6 +835,12 @@ async def list_cards(
             card.has_image = False
         else:
             card.has_image = True
+        card.origin_region_name = origin_region_name_for_card(
+            card_type=card.card_type,
+            name=card.name,
+            extra_name_text=card.extra_name_text,
+            pokemons=card.pokemons_in_art,
+        )
     
     return templates.TemplateResponse(
         "cards.html", 
@@ -835,6 +865,7 @@ async def list_cards(
             "user": current_user,
             "card_types": CARD_TYPES,
             "card_conditions": CARD_CONDITIONS,
+            "pokemon_region_options": POKEMON_REGION_FILTER_OPTIONS,
             "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "card_language_flags": CARD_LANGUAGE_FLAGS,
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
@@ -886,26 +917,59 @@ async def create_card_group(
         status_code=303
     )
 
+@cards_router.get("/cards/groups", response_class=HTMLResponse)
+async def card_groups_page(
+    request: Request,
+    updated: bool = False,
+    deleted: bool = False,
+    group_edit_error: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    groups = await list_user_card_groups(db, current_user.id)
+    return templates.TemplateResponse(
+        "groups.html",
+        {
+            "request": request,
+            "user": current_user,
+            "groups": groups,
+            "group_colors": CARD_GROUP_COLORS,
+            "group_color_text": CARD_GROUP_TEXT_COLORS,
+            "updated": updated,
+            "deleted": deleted,
+            "group_edit_error": group_edit_error,
+        },
+    )
+
 @cards_router.post("/cards/groups/{group_id}/edit")
 async def edit_card_group(
     group_id: int,
     group_name: str = Form(...),
     description: Optional[str] = Form(None),
     color: str = Form(...),
+    return_to_group_list: bool = Form(False),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
     group = await get_owned_card_group(db, current_user.id, str(group_id))
     group_name = group_name.strip()
     description = description.strip() if description else None
-    edit_url = f"/cards?group_id={group.id}&edit_group=true"
+    edit_url = (
+        "/cards/groups"
+        if return_to_group_list
+        else f"/cards?group_id={group.id}&edit_group=true"
+    )
+    error_parameter = "group_edit_error"
 
     if not group_name or len(group_name) > 50:
-        return RedirectResponse(f"{edit_url}&group_edit_error=invalid", status_code=303)
+        separator = "&" if "?" in edit_url else "?"
+        return RedirectResponse(f"{edit_url}{separator}{error_parameter}=invalid", status_code=303)
     if description and len(description) > 300:
-        return RedirectResponse(f"{edit_url}&group_edit_error=description", status_code=303)
+        separator = "&" if "?" in edit_url else "?"
+        return RedirectResponse(f"{edit_url}{separator}{error_parameter}=description", status_code=303)
     if color not in CARD_GROUP_COLOR_VALUES:
-        return RedirectResponse(f"{edit_url}&group_edit_error=color", status_code=303)
+        separator = "&" if "?" in edit_url else "?"
+        return RedirectResponse(f"{edit_url}{separator}{error_parameter}=color", status_code=303)
 
     duplicate = await db.execute(
         select(CardGroup.id).where(
@@ -915,7 +979,8 @@ async def edit_card_group(
         )
     )
     if duplicate.scalar_one_or_none() is not None:
-        return RedirectResponse(f"{edit_url}&group_edit_error=duplicate", status_code=303)
+        separator = "&" if "?" in edit_url else "?"
+        return RedirectResponse(f"{edit_url}{separator}{error_parameter}=duplicate", status_code=303)
 
     group.name = group_name
     group.description = description or None
@@ -924,12 +989,37 @@ async def edit_card_group(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        return RedirectResponse(f"{edit_url}&group_edit_error=duplicate", status_code=303)
+        separator = "&" if "?" in edit_url else "?"
+        return RedirectResponse(f"{edit_url}{separator}{error_parameter}=duplicate", status_code=303)
 
     return RedirectResponse(
-        f"/cards?group_id={group.id}&group_updated=true",
+        "/cards/groups?updated=true"
+        if return_to_group_list
+        else f"/cards?group_id={group.id}&group_updated=true",
         status_code=303
     )
+
+
+@cards_router.post("/cards/groups/{group_id}/delete")
+async def delete_card_group(
+    group_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    group = await get_owned_card_group(db, current_user.id, str(group_id))
+    await db.execute(
+        Card.__table__.update()
+        .where(Card.__table__.c.group_id == group.id)
+        .values(group_id=None)
+    )
+    await db.execute(
+        delete(card_group_association).where(
+            card_group_association.c.group_id == group.id
+        )
+    )
+    await db.delete(group)
+    await db.commit()
+    return RedirectResponse("/cards/groups?deleted=true", status_code=303)
 
 
 @cards_router.post("/cards/add-to-group")
@@ -1198,17 +1288,11 @@ async def add_images_page(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
-    groups = await list_user_card_groups(db, current_user.id)
     selected_group = await get_owned_card_group(db, current_user.id, group_id)
-    return templates.TemplateResponse(
-        "add_images.html",
-        {
-            "request": request,
-            "user": current_user,
-            "groups": groups,
-            "selected_group": selected_group,
-        }
-    )
+    destination = "/cards/crop_card"
+    if selected_group:
+        destination += f"?group_id={selected_group.id}"
+    return RedirectResponse(url=destination, status_code=303)
 
 @app.post("/cards/add-images")
 async def add_cards_from_images(
@@ -1326,9 +1410,11 @@ async def get_tcgdex_card(
 async def crop_card_page(
     request: Request,
     card_id: Optional[int] = None,
+    group_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    selected_group = await get_owned_card_group(db, current_user.id, group_id)
     crop_card = None
     if card_id is not None:
         result = await db.execute(
@@ -1349,6 +1435,7 @@ async def crop_card_page(
             "request": request,
             "user": current_user,
             "crop_card": crop_card,
+            "selected_group": selected_group,
         }
     )
 
@@ -1390,9 +1477,11 @@ async def read_crop_image_uploads(
 async def save_cropped_cards(
     names: List[str] = Form(...),
     pictures: List[UploadFile] = File(...),
+    group_id: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    group = await get_owned_card_group(db, current_user.id, group_id)
     uploads = await read_crop_image_uploads(names, pictures)
     cards = []
     written_paths = []
@@ -1420,6 +1509,7 @@ async def save_cropped_cards(
                 picture_path=f"uploads/{filename}",
                 color_value=color_value,
                 owner_id=current_user.id,
+                group_id=group.id if group else None,
                 pokemons_in_art=await pokemon_for_card_name(db, name),
             ))
 
@@ -1742,6 +1832,7 @@ async def edit_card_page(
         select(Card)
         .options(selectinload(Card.card_set))
         .options(selectinload(Card.groups))
+        .options(selectinload(Card.pokemons_in_art))
         .where(Card.id == card_id, Card.owner_id == current_user.id)
     )
     card = result.scalar_one_or_none()
@@ -1758,6 +1849,12 @@ async def edit_card_page(
             "card": card,
             "groups": groups,
             "selected_group_ids": [group.id for group in card.groups],
+            "origin_region": origin_region_for_card(
+                card_type=card.card_type,
+                name=card.name,
+                extra_name_text=card.extra_name_text,
+                pokemons=card.pokemons_in_art,
+            ),
             "card_sets": card_sets,
             "user": current_user,
             "card_conditions": CARD_CONDITIONS,
@@ -2102,6 +2199,12 @@ async def edit_card(
             "quantity": card.quantity,
             "value": card.value,
             "condition": card.condition,
+            "origin_region_name": origin_region_name_for_card(
+                card_type=getattr(card, "card_type", "pokemon"),
+                name=card.name,
+                extra_name_text=getattr(card, "extra_name_text", None),
+                pokemons=getattr(card, "pokemons_in_art", []),
+            ),
             "color_value": card.color_value,
             "picture_path": card.picture_path,
             "has_image": bool(
@@ -2135,6 +2238,7 @@ async def card_detail_page(
     result = await db.execute(
         select(Card).options(
             selectinload(Card.group),
+            selectinload(Card.groups),
             selectinload(Card.card_set),
             selectinload(Card.pokemons_in_art),
         ).where(
@@ -2153,6 +2257,13 @@ async def card_detail_page(
             "user": current_user,
             "card": card,
             "pokemon_energy_types": POKEMON_ENERGY_TYPES,
+            "group_color_text": CARD_GROUP_TEXT_COLORS,
+            "origin_region": origin_region_for_card(
+                card_type=card.card_type,
+                name=card.name,
+                extra_name_text=card.extra_name_text,
+                pokemons=card.pokemons_in_art,
+            ),
             "has_image": bool(
                 card.picture_path
                 and os.path.exists(f"static/{card.picture_path}")

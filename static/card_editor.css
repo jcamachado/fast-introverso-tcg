@@ -256,6 +256,10 @@
     padding: 0.35rem 0.5rem;
 }
 
+.card-editor-small-fields .card-editor-quantity-input {
+    width: 50%;
+}
+
 .card-editor-small-fields label {
     font-size: 0.84rem;
 }
@@ -546,6 +550,74 @@
     border-color: var(--brand);
     outline: 0;
     box-shadow: 0 0 0 0.2rem rgba(49, 87, 213, 0.14);
+}
+
+.card-detail-layout {
+    align-items: start;
+}
+
+.card-detail-primary {
+    margin-bottom: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: #f8f9fc;
+    padding: 0.75rem 1rem;
+}
+
+.card-detail-data-row {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 0.4fr) minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 0.65rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.card-detail-data-row:last-child {
+    border-bottom: 0;
+}
+
+.card-detail-data-row dt,
+.card-detail-data-row dd {
+    margin: 0;
+}
+
+.card-detail-data-row dt {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.card-detail-data-row dd {
+    overflow-wrap: anywhere;
+}
+
+.card-detail-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.card-detail-group-badge {
+    font-weight: 500;
+}
+
+.card-detail-image {
+    display: block;
+    width: 100%;
+    max-height: 75vh;
+    object-fit: contain;
+    border-radius: 0.5rem;
+    background: #f4f6fb;
+}
+
+#cardEditorModal .card-detail-image {
+    max-height: calc(100vh - 14rem);
+    max-height: calc(100dvh - 14rem);
+}
+
+@media (max-width: 767.98px) {
+    .card-detail-data-row {
+        grid-template-columns: minmax(6.5rem, 0.45fr) minmax(0, 1fr);
+    }
 }
 
 .card-editor-form textarea {

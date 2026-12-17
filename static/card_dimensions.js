@@ -9,9 +9,10 @@
         heightMm,
         cornerRadiusMm: 3.2,
         aspectRatio: widthMm / heightMm,
-        // Allow limited camera perspective distortion while rejecting
-        // rectangles that are unlikely to be a standard card.
-        maxDetectionAspectRatioError: 0.12,
+        // Detection limits for perspective, screen tilt, and tiny outlines.
+        maxDetectionAspectRatioError: 0.05,
+        maxScreenRotationDegrees: 10,
+        minOutlineDimensionPx: 50,
         cropOutputWidthPx: 500,
         cropOutputHeightPx: 700
     });

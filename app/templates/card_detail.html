@@ -9,46 +9,93 @@
 </div>
 
 <section class="surface p-4">
-    <div class="row g-4">
-        <div class="col-md-4">
-            {% if has_image %}
-            <div class="row g-2 align-items-start">
-                <div class="col-8">
-                    <img class="img-fluid w-100" src="/static/{{ card.picture_path }}" alt="{{ card.display_name or card.name }}">
+    <div class="row g-4 card-detail-layout">
+        <div class="col-md-7 order-2 order-md-1">
+            <dl class="card-detail-primary" aria-label="Important card information">
+                <div class="card-detail-data-row">
+                    <dt>Display name</dt>
+                    <dd>{{ card.display_name or card.name }}</dd>
                 </div>
-                <div class="col-4">
-                    <a href="/cards/crop_card?card_id={{ card.id }}" class="btn btn-outline-primary w-100">
-                        <i class="bi bi-crop" aria-hidden="true"></i>
-                        CROP IMAGE
-                    </a>
+                {% if card.card_type == 'pokemon' %}
+                <div class="card-detail-data-row">
+                    <dt>Origin region</dt>
+                    <dd>{{ origin_region or 'N/A' }}</dd>
                 </div>
-            </div>
-            {% else %}
-            <div class="text-muted">No image</div>
-            {% endif %}
-        </div>
-        <div class="col-md-8">
+                {% endif %}
+                <div class="card-detail-data-row">
+                    <dt>Artist</dt>
+                    <dd>{{ card.artist or 'N/A' }}</dd>
+                </div>
+                {% if card.holo_type %}
+                <div class="card-detail-data-row">
+                    <dt>Holo type</dt>
+                    <dd>{{ card.holo_type }}</dd>
+                </div>
+                {% endif %}
+                <div class="card-detail-data-row">
+                    <dt>Condition</dt>
+                    <dd>{{ card.condition or 'N/A' }}</dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Quantity</dt>
+                    <dd>{{ card.quantity }}</dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Set</dt>
+                    <dd>{{ card.card_set.name if card.card_set else 'N/A' }}</dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Number</dt>
+                    <dd>
+                        {% if card.number and card.card_set and card.card_set.display_card_total is not none %}
+                        {{ card.number }}/{{ card.card_set.display_card_total }}
+                        {% else %}
+                        {{ card.number or 'N/A' }}
+                        {% endif %}
+                    </dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Price</dt>
+                    <dd><span data-currency-value="{{ card.value }}"></span></dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Language</dt>
+                    <dd>{{ card.language or 'N/A' }}</dd>
+                </div>
+                <div class="card-detail-data-row">
+                    <dt>Groups</dt>
+                    <dd class="card-detail-groups">
+                        {% if card.groups %}
+                        {% for group in card.groups %}
+                        <span
+                            class="badge rounded-pill card-detail-group-badge"
+                            style="background-color: {{ group.color }}; color: {{ group_color_text.get(group.color, '#1f2937') }}"
+                        >{{ group.name }}</span>
+                        {% endfor %}
+                        {% elif card.group %}
+                        <span
+                            class="badge rounded-pill card-detail-group-badge"
+                            style="background-color: {{ card.group.color }}; color: {{ group_color_text.get(card.group.color, '#1f2937') }}"
+                        >{{ card.group.name }}</span>
+                        {% else %}
+                        N/A
+                        {% endif %}
+                    </dd>
+                </div>
+            </dl>
+
+            <h2 class="h5">More card details</h2>
             <dl class="row mb-0">
-                <dt class="col-sm-4">Display name</dt>
-                <dd class="col-sm-8">{{ card.display_name or card.name }}</dd>
                 <dt class="col-sm-4">Original name</dt>
                 <dd class="col-sm-8">{{ card.name }}</dd>
                 <dt class="col-sm-4">Card type</dt>
                 <dd class="col-sm-8">{{ 'Pokémon' if card.card_type == 'pokemon' else card.card_type|title }}</dd>
-                <dt class="col-sm-4">Card language</dt>
-                <dd class="col-sm-8">{{ card.language or 'N/A' }}</dd>
-                <dt class="col-sm-4">Condition</dt>
-                <dd class="col-sm-8">{{ card.condition or 'N/A' }}</dd>
-                <dt class="col-sm-4">Artist</dt>
-                <dd class="col-sm-8">{{ card.artist or 'N/A' }}</dd>
                 <dt class="col-sm-4">Set code</dt>
                 <dd class="col-sm-8">{{ card.card_set.code if card.card_set and card.card_set.code else 'N/A' }}</dd>
                 <dt class="col-sm-4">Release year</dt>
                 <dd class="col-sm-8">{{ card.release_year if card.release_year is not none else (card.card_set.release_year if card.card_set and card.card_set.release_year is not none else 'N/A') }}</dd>
                 <dt class="col-sm-4">Stamp</dt>
                 <dd class="col-sm-8">{{ card.stamp or 'N/A' }}</dd>
-                <dt class="col-sm-4">Holo type</dt>
-                <dd class="col-sm-8">{{ card.holo_type or 'N/A' }}</dd>
                 <dt class="col-sm-4">Energy types</dt>
                 <dd class="col-sm-8">
                     {% if card.energy_types %}
@@ -123,16 +170,14 @@
                 {% endif %}
                 <dt class="col-sm-4">Holo pattern</dt>
                 <dd class="col-sm-8">{{ card.holo_pattern or 'N/A' }}</dd>
-                <dt class="col-sm-4">Set</dt>
-                <dd class="col-sm-8">{{ card.card_set.name if card.card_set else 'N/A' }}</dd>
-                <dt class="col-sm-4">Number</dt>
-                <dd class="col-sm-8">{{ card.number or 'N/A' }}</dd>
-                <dt class="col-sm-4">Quantity</dt>
-                <dd class="col-sm-8">{{ card.quantity }}</dd>
-                <dt class="col-sm-4">Value</dt>
-                <dd class="col-sm-8"><span data-currency-value="{{ card.value }}"></span></dd>
             </dl>
-            <a href="/cards/edit/{{ card.id }}" class="btn btn-primary mt-3">Edit card</a>
+        </div>
+        <div class="col-md-5 order-1 order-md-2">
+            {% if has_image %}
+            <img class="card-detail-image" src="/static/{{ card.picture_path }}" alt="{{ card.display_name or card.name }}">
+            {% else %}
+            <div class="text-muted text-center p-5 bg-light rounded">No image</div>
+            {% endif %}
         </div>
     </div>
 </section>

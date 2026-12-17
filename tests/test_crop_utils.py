@@ -20,10 +20,17 @@ class CropUploadTests(unittest.TestCase):
         self.assertIn("const widthMm = 63.5", dimensions)
         self.assertIn("const heightMm = 88.9", dimensions)
         self.assertIn("cornerRadiusMm: 3.2", dimensions)
-        self.assertIn("maxDetectionAspectRatioError: 0.12", dimensions)
-        self.assertIn("self.POKEMON_CARD_DIMENSIONS.aspectRatio", worker)
+        self.assertIn("maxDetectionAspectRatioError: 0.05", dimensions)
+        self.assertIn("maxScreenRotationDegrees: 10", dimensions)
+        self.assertIn("minOutlineDimensionPx: 50", dimensions)
+        self.assertIn("cardDimensions.aspectRatio", worker)
         self.assertIn("maxAspectRatioError", worker)
-        self.assertIn("if (aspectRatioError > maxAspectRatioError) return", worker)
+        self.assertIn("quadScreenRotationDegrees", worker)
+        self.assertIn("minimumQuadSideLength", worker)
+        self.assertIn(
+            "Every crop edge must be at least ${minOutlineDimensionPx} pixels long.",
+            worker,
+        )
         self.assertIn("cropOutputWidthPx", worker)
         self.assertIn("cropOutputHeightPx", worker)
         self.assertLess(

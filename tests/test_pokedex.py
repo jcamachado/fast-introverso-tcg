@@ -67,12 +67,18 @@ class PokedexTests(unittest.IsolatedAsyncioTestCase):
                     text(
                         "SELECT COUNT(*), "
                         "(SELECT name FROM pokemons WHERE pokedex_id = 25) "
+                        ", (SELECT origin_region FROM pokemons WHERE pokedex_id = 25) "
+                        ", (SELECT origin_region FROM pokemons WHERE pokedex_id = 900) "
+                        ", (SELECT origin_region FROM pokemons WHERE pokedex_id = 1000) "
                         "FROM pokemons"
                     )
                 )
-                count, pikachu = result.one()
+                count, pikachu, pikachu_generation, kleavor_generation, gholdengo_generation = result.one()
             self.assertEqual(count, 1025)
             self.assertEqual(pikachu, "Pikachu")
+            self.assertEqual(pikachu_generation, 1)
+            self.assertEqual(kleavor_generation, 8)
+            self.assertEqual(gholdengo_generation, 9)
         finally:
             await engine.dispose()
 

@@ -4,6 +4,7 @@
     const cropTargetCardId = document.getElementById("cropTargetCardId").value;
     const cropTargetImageUrl = document.getElementById("cropTargetImageUrl").value;
     const cropTargetName = document.getElementById("cropTargetName").value;
+    const cropTargetGroupId = document.getElementById("cropTargetGroupId").value;
     const imageItemTemplate = document.getElementById("imageItemTemplate");
     const batchToolbar = document.getElementById("batchToolbar");
     const batchSummary = document.getElementById("batchSummary");
@@ -694,6 +695,7 @@
 
     function createCropUploadForm(items) {
         const formData = new FormData();
+        if (cropTargetGroupId) formData.append("group_id", cropTargetGroupId);
         items.forEach((item) => {
             const cropBlob = item.croppedBlob || item.suggestedCropBlob;
             const image = cropBlob || item.file;
