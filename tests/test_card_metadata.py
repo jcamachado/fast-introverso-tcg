@@ -1,5 +1,6 @@
 import os
 from io import BytesIO
+from pathlib import Path
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from app import main
 from app.card_metadata import (
     CARD_CONDITIONS,
     COLOR_VALUE_COLUMNS,
+    POKEMON_ENERGY_TYPES,
     calculate_color_value,
     color_value_proximity,
     order_cards_by_color_proximity,
@@ -25,6 +27,15 @@ from app.models import PokemonCard
 class CardMetadataTests(unittest.TestCase):
     def test_energy_types_are_parsed_from_the_fixed_type_list(self):
         self.assertEqual(parse_energy_types(["Fire", "Water"]), ["Fire", "Water"])
+        self.assertEqual(parse_energy_types(["Dragon"]), ["Dragon"])
+        self.assertIn("Dragon", POKEMON_ENERGY_TYPES)
+        for energy_type in POKEMON_ENERGY_TYPES:
+            with self.subTest(energy_type=energy_type):
+                icon = Path(
+                    "static/template-imgs/energy-imgs/25px"
+                    f"/{energy_type.lower()}.png"
+                )
+                self.assertTrue(icon.is_file(), icon)
         self.assertIsNone(parse_energy_types(["", None]))
         self.assertEqual(
             parse_energy_types(["Rainbow"], allow_rainbow=True),

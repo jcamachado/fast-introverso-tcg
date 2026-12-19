@@ -36,6 +36,25 @@ class CardFilenameDetectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("parsed.price", script)
         self.assertIn("applyTotalSuggestionFilter", script)
         self.assertIn("option.dataset.displayTotal", script)
+        self.assertIn(
+            'setNameInput.addEventListener("focus", showSetSuggestions)',
+            script,
+        )
+        self.assertIn(
+            'setNameInput.addEventListener("click", showSetSuggestions)',
+            script,
+        )
+        self.assertIn("function renderSetSuggestions()", script)
+        self.assertIn("function selectSetSuggestion(option)", script)
+        self.assertIn("setNameInput.value = option.value", script)
+        self.assertIn("function setSuggestionMeta(option)", script)
+        self.assertIn('setNameInput.removeAttribute("list")', script)
+        self.assertIn("option.dataset.releaseYear", script)
+        self.assertIn("function bindSetSuggestionDocumentListener()", script)
+        self.assertIn("setSuggestionDocumentListenerBound", script)
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+        self.assertIn(".card-editor-set-suggestions", styles)
+        self.assertIn(".card-editor-set-suggestion-meta", styles)
         self.assertIn("initializeCardFilenameDetection(root)", script)
         self.assertIn('input[type="file"][name="picture"]', script)
         self.assertIn("window.applyCardFilenameDetection", script)
@@ -53,6 +72,17 @@ class CardFilenameDetectionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="cardFilenameDetectionStatus"', create_template)
         self.assertIn("if (!autoDetect) continue;", script)
         self.assertIn("#detectCardButton", script)
+        self.assertIn("|| document.querySelector(", script)
+
+        cards_script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn("function moveDetectCardControlsToModalHeader(form)", cards_script)
+        self.assertIn('controls.dataset.detectCardHeader = "true"', cards_script)
+        self.assertIn("cardEditorModalTitle.after(controls)", cards_script)
+        self.assertIn("moveDetectCardControlsToModalHeader(form);", cards_script)
+        self.assertGreaterEqual(
+            cards_script.count("removeDetectCardControlsFromModalHeader();"),
+            3,
+        )
 
     def test_filename_extension_stripping_keeps_dots_in_card_names(self):
         script = Path("static/card_editor.js").read_text(encoding="utf-8")

@@ -47,6 +47,25 @@
         return /^\d+$/.test(text) ? String(Number(text)) : text;
     }
 
+    let setSuggestionDocumentListenerBound = false;
+
+    function bindSetSuggestionDocumentListener() {
+        if (setSuggestionDocumentListenerBound) return;
+        setSuggestionDocumentListenerBound = true;
+        document.addEventListener("click", (event) => {
+            document.querySelectorAll(
+                ".card-editor-set-suggestions:not([hidden])"
+            ).forEach((suggestions) => {
+                if (suggestions.parentElement?.contains(event.target)) return;
+                suggestions.hidden = true;
+                suggestions.replaceChildren();
+                suggestions.parentElement
+                    ?.querySelector("#set-name")
+                    ?.setAttribute("aria-expanded", "false");
+            });
+        });
+    }
+
     function initializeSetAutocomplete(root) {
         const setNameInput = root.querySelector("#set-name");
         const setCodeInput = root.querySelector("#set-code");
@@ -54,6 +73,7 @@
         const releaseYearInput = root.querySelector("#release-year");
         const setNameDatalist = root.querySelector("#card-set-name-options");
         const setCodeDatalist = root.querySelector("#card-set-code-options");
+        const setNameSuggestions = root.querySelector("#set-name-suggestions");
         const setNameOptions = Array.from(
             root.querySelectorAll("#card-set-name-options option")
         );
@@ -63,6 +83,8 @@
         if (!setNameInput || !setCodeInput) return;
 
         let autoFilledValues = null;
+        let suggestedSetOptions = [];
+        let activeSuggestionIndex = -1;
 
         function filterOptionsByTotal(options, datalist, total) {
             if (!datalist) return;
@@ -79,6 +101,113 @@
             const total = setTotalInput ? setTotalInput.value : "";
             filterOptionsByTotal(setNameOptions, setNameDatalist, total);
             filterOptionsByTotal(setCodeOptions, setCodeDatalist, total);
+            if (setNameSuggestions && !setNameSuggestions.hidden) {
+                renderSetSuggestions();
+            }
+        }
+
+        function matchingSetNameOptions() {
+            const expectedTotal = normalizeTotalValue(
+                setTotalInput ? setTotalInput.value : ""
+            );
+            const byTotal = setNameOptions.filter((option) => (
+                !expectedTotal
+                || normalizeTotalValue(option.dataset.displayTotal || "") === expectedTotal
+            ));
+            const query = normalizeSetValue(setNameInput.value);
+            if (!query) return byTotal;
+            return byTotal.filter((option) => (
+                normalizeSetValue(option.value).includes(query)
+                || normalizeSetValue(option.dataset.setCode || "").includes(query)
+            ));
+        }
+
+        function setSuggestionMeta(option) {
+            const parts = [];
+            if (option.dataset.setCode) parts.push(option.dataset.setCode);
+            if (option.dataset.displayTotal) {
+                parts.push(`${option.dataset.displayTotal} cards`);
+            }
+            if (option.dataset.releaseYear) parts.push(option.dataset.releaseYear);
+            return parts.join(" · ");
+        }
+
+        function hideSetSuggestions() {
+            if (!setNameSuggestions) return;
+            setNameSuggestions.hidden = true;
+            setNameSuggestions.replaceChildren();
+            suggestedSetOptions = [];
+            activeSuggestionIndex = -1;
+            setNameInput.setAttribute("aria-expanded", "false");
+        }
+
+        function updateActiveSuggestion() {
+            if (!setNameSuggestions) return;
+            Array.from(setNameSuggestions.children).forEach((child, index) => {
+                child.classList?.toggle("is-active", index === activeSuggestionIndex);
+            });
+            setNameSuggestions.children[activeSuggestionIndex]?.scrollIntoView?.({
+                block: "nearest"
+            });
+        }
+
+        function selectSetSuggestion(option) {
+            setNameInput.value = option.value;
+            setCatalogValues(option, "name");
+            hideSetSuggestions();
+        }
+
+        function renderSetSuggestions() {
+            if (!setNameSuggestions) return;
+            suggestedSetOptions = matchingSetNameOptions();
+            activeSuggestionIndex = suggestedSetOptions.length ? 0 : -1;
+            setNameSuggestions.replaceChildren();
+
+            if (!suggestedSetOptions.length) {
+                const expectedTotal = normalizeTotalValue(
+                    setTotalInput ? setTotalInput.value : ""
+                );
+                const empty = document.createElement("div");
+                empty.className = "card-editor-set-suggestion-meta";
+                empty.textContent = expectedTotal && normalizeSetValue(setNameInput.value)
+                    ? "No matching sets"
+                    : expectedTotal
+                        ? `No sets with ${expectedTotal} cards`
+                        : "No matching sets";
+                setNameSuggestions.append(empty);
+            } else {
+                suggestedSetOptions.forEach((option, index) => {
+                    const suggestion = document.createElement("button");
+                    suggestion.type = "button";
+                    suggestion.className = "card-editor-set-suggestion"
+                        + (index === activeSuggestionIndex ? " is-active" : "");
+                    suggestion.setAttribute("role", "option");
+                    suggestion.dataset.setNameValue = option.value;
+
+                    const name = document.createElement("span");
+                    name.className = "card-editor-set-suggestion-name";
+                    name.textContent = option.value;
+                    const meta = document.createElement("span");
+                    meta.className = "card-editor-set-suggestion-meta";
+                    meta.textContent = setSuggestionMeta(option);
+                    suggestion.append(name, meta);
+                    suggestion.addEventListener("mousedown", (event) => {
+                        event.preventDefault();
+                        selectSetSuggestion(option);
+                    });
+                    suggestion.addEventListener("click", () => {
+                        selectSetSuggestion(option);
+                    });
+                    setNameSuggestions.append(suggestion);
+                });
+            }
+            setNameSuggestions.hidden = false;
+            setNameInput.setAttribute("aria-expanded", "true");
+        }
+
+        function showSetSuggestions() {
+            applyTotalSuggestionFilter();
+            renderSetSuggestions();
         }
 
         function setCatalogValues(option, source) {
@@ -129,11 +258,17 @@
             );
             if (option) {
                 setCatalogValues(option, "name");
-            } else if (
+                hideSetSuggestions();
+                return;
+            }
+            if (
                 autoFilledValues
                 && name !== normalizeSetValue(autoFilledValues.name)
             ) {
                 clearPreviousAutofill();
+            }
+            if (setNameSuggestions && document.activeElement === setNameInput) {
+                renderSetSuggestions();
             }
         }
 
@@ -156,10 +291,55 @@
             }
         }
 
+        if (setNameSuggestions) {
+            setNameInput.removeAttribute("list");
+        }
+
         setNameInput.addEventListener("input", syncCodeFromName);
         setNameInput.addEventListener("change", syncCodeFromName);
+        setNameInput.addEventListener("focus", showSetSuggestions);
+        setNameInput.addEventListener("click", showSetSuggestions);
+        setNameInput.addEventListener("keydown", (event) => {
+            if (!setNameSuggestions) return;
+            if (event.key === "ArrowDown") {
+                event.preventDefault();
+                if (setNameSuggestions.hidden) {
+                    showSetSuggestions();
+                } else if (suggestedSetOptions.length) {
+                    activeSuggestionIndex = Math.min(
+                        activeSuggestionIndex + 1,
+                        suggestedSetOptions.length - 1
+                    );
+                    updateActiveSuggestion();
+                }
+            } else if (event.key === "ArrowUp") {
+                event.preventDefault();
+                if (suggestedSetOptions.length) {
+                    activeSuggestionIndex = Math.max(activeSuggestionIndex - 1, 0);
+                    updateActiveSuggestion();
+                }
+            } else if (event.key === "Enter") {
+                if (
+                    !setNameSuggestions.hidden
+                    && suggestedSetOptions[activeSuggestionIndex]
+                ) {
+                    event.preventDefault();
+                    selectSetSuggestion(suggestedSetOptions[activeSuggestionIndex]);
+                }
+            } else if (event.key === "Escape") {
+                hideSetSuggestions();
+            }
+        });
+        setNameInput.addEventListener("focusout", (event) => {
+            if (!setNameSuggestions?.contains(event.relatedTarget)) {
+                hideSetSuggestions();
+            }
+        });
+        bindSetSuggestionDocumentListener();
         setCodeInput.addEventListener("input", syncNameFromCode);
         setCodeInput.addEventListener("change", syncNameFromCode);
+        setCodeInput.addEventListener("focus", applyTotalSuggestionFilter);
+        setCodeInput.addEventListener("click", applyTotalSuggestionFilter);
         if (setTotalInput) {
             setTotalInput.addEventListener("input", applyTotalSuggestionFilter);
             setTotalInput.addEventListener("change", applyTotalSuggestionFilter);
@@ -664,6 +844,8 @@
 
     function updateCardFilenameDetectionStatus(root, detected) {
         const status = root.querySelector(
+            "#cardFilenameDetectionStatus, #detectCardStatus"
+        ) || document.querySelector(
             "#cardFilenameDetectionStatus, #detectCardStatus"
         );
         if (!status) return;

@@ -34,10 +34,13 @@ class CardUpdateTests(unittest.TestCase):
         self.assertEqual(payload.card_ids, [1, 2])
         self.assertIsNone(payload.condition)
         self.assertEqual(payload.value, 0)
+        self.assertIsNone(payload.group_id)
         with self.assertRaises(ValidationError):
             BulkCardUpdate(card_ids=[], value=2)
         with self.assertRaises(ValidationError):
             BulkCardUpdate(card_ids=[1], value=-0.01)
+        with self.assertRaises(ValidationError):
+            BulkCardUpdate(card_ids=[1], group_id=0)
 
     def test_bulk_update_changes_only_non_empty_fields(self):
         cards = [
@@ -68,6 +71,63 @@ class CardUpdateTests(unittest.TestCase):
         self.assertEqual([card.condition for card in cards], ["Damaged, D", "Near Mint, NM"])
         self.assertEqual([card.value for card in cards], [0, 0])
         db.commit.assert_awaited_once()
+
+    def test_bulk_update_can_add_cards_to_a_group_without_duplicating_membership(self):
+        group = SimpleNamespace(id=7, name="Favorites")
+        cards = [
+            SimpleNamespace(condition="Near Mint, NM", value=3.0, group_id=None, groups=[]),
+            SimpleNamespace(
+                condition="Near Mint, NM", value=3.0, group_id=7, groups=[group]
+            ),
+        ]
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(scalar_one_or_none=lambda: group),
+                    SimpleNamespace(
+                        scalars=lambda: SimpleNamespace(all=lambda: cards)
+                    ),
+                ]
+            ),
+            commit=AsyncMock(),
+        )
+
+        result = asyncio.run(
+            persist_bulk_card_update(
+                db,
+                [1, 2],
+                "owner-uuid",
+                group_id=7,
+            )
+        )
+
+        self.assertEqual(result["group_id"], 7)
+        self.assertEqual(result["group_name"], "Favorites")
+        self.assertEqual(result["count"], 2)
+        self.assertEqual([card.group_id for card in cards], [7, 7])
+        self.assertEqual([card.groups for card in cards], [[group], [group]])
+        db.commit.assert_awaited_once()
+
+    def test_bulk_update_rejects_a_group_the_user_does_not_own(self):
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(scalar_one_or_none=lambda: None)
+            ),
+            commit=AsyncMock(),
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(
+                persist_bulk_card_update(
+                    db,
+                    [1],
+                    "owner-uuid",
+                    group_id=99,
+                )
+            )
+
+        self.assertEqual(error.exception.status_code, 422)
+        db.commit.assert_not_awaited()
 
     def test_bulk_update_requires_a_field_and_rejects_duplicate_ids(self):
         db = SimpleNamespace(execute=AsyncMock(), commit=AsyncMock())

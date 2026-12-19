@@ -35,6 +35,18 @@ class CardCropWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('formData.append("group_id", cropTargetGroupId)', script)
         self.assertIn('accept="image/jpeg,image/png,image/webp" multiple', template)
 
+    def test_each_crop_item_can_select_its_card_type_defaulting_to_pokemon(self):
+        script = Path("static/crop_cards.js").read_text(encoding="utf-8")
+        template = Path("app/templates/crop_cards.html").read_text(encoding="utf-8")
+
+        self.assertIn('data-role="cardType"', template)
+        self.assertIn('<option value="pokemon" selected>Pokémon</option>', template)
+        self.assertIn('<option value="trainer">Trainer</option>', template)
+        self.assertIn('<option value="energy">Energy</option>', template)
+        self.assertIn('cardType: "pokemon"', script)
+        self.assertIn("item.cardType = elements.cardType.value", script)
+        self.assertIn('"card_types"', script)
+
 
 if __name__ == "__main__":
     unittest.main()

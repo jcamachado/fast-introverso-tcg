@@ -659,6 +659,25 @@ def parse_card_type(value: object) -> str:
     return value
 
 
+def parse_bulk_card_types(
+    values: Optional[List[str]],
+    count: int,
+) -> List[str]:
+    if not isinstance(values, (list, tuple)):
+        return ["pokemon"] * count
+    if len(values) != count:
+        raise HTTPException(
+            status_code=422,
+            detail="Each image must have a matching card type.",
+        )
+    return [
+        parse_card_type(value.strip())
+        if isinstance(value, str) and value.strip()
+        else "pokemon"
+        for value in values
+    ]
+
+
 async def get_or_create_card_set(
     db: AsyncSession,
     *,
@@ -773,6 +792,42 @@ async def pokemon_for_card_name(
     ]
 
 
+def _pokedex_id_for_card(card: object) -> Optional[int]:
+    if getattr(card, "card_type", "pokemon") != "pokemon":
+        return None
+    associated_ids = [
+        pokemon.pokedex_id
+        for pokemon in (getattr(card, "pokemons_in_art", None) or [])
+        if getattr(pokemon, "pokedex_id", None) is not None
+    ]
+    if associated_ids:
+        return min(associated_ids)
+    name_ids = pokemon_ids_in_name(getattr(card, "name", "") or "")
+    return min(name_ids) if name_ids else None
+
+
+def order_cards_by_pokedex(
+    cards: List[object],
+    descending: bool = False,
+) -> List[object]:
+    with_pokedex_id = []
+    without_pokedex_id = []
+    for card in cards:
+        pokedex_id = _pokedex_id_for_card(card)
+        if pokedex_id is None:
+            without_pokedex_id.append(card)
+        else:
+            with_pokedex_id.append((pokedex_id, card))
+
+    def name_key(card: object) -> str:
+        return getattr(card, "name", "") or ""
+
+    with_pokedex_id.sort(key=lambda entry: name_key(entry[1]))
+    with_pokedex_id.sort(key=lambda entry: entry[0], reverse=descending)
+    without_pokedex_id.sort(key=name_key)
+    return [card for _, card in with_pokedex_id] + without_pokedex_id
+
+
 @cards_router.get("/cards", response_class=HTMLResponse)
 async def list_cards(
     request: Request, 
@@ -796,7 +851,7 @@ async def list_cards(
         "price": Card.value,
         "collection": CardSet.name,
     }
-    if sort_by not in {*sort_columns, "color"}:
+    if sort_by not in {*sort_columns, "color", "pokedex"}:
         raise HTTPException(status_code=422, detail="Invalid card sort field.")
     if sort_order not in {"asc", "desc"}:
         raise HTTPException(status_code=422, detail="Invalid card sort order.")
@@ -824,7 +879,7 @@ async def list_cards(
     if sort_by == "collection":
         card_query = card_query.outerjoin(Card.card_set)
 
-    if sort_by == "color":
+    if sort_by in {"color", "pokedex"}:
         result = await db.execute(card_query.order_by(Card.id.asc()))
     else:
         sort_column = sort_columns[sort_by]
@@ -853,6 +908,8 @@ async def list_cards(
             cards,
             sort_order == "desc",
         )
+    elif sort_by == "pokedex":
+        cards = order_cards_by_pokedex(cards, sort_order == "desc")
     
     # Add image placeholder logic
     for card in cards:
@@ -866,6 +923,7 @@ async def list_cards(
             extra_name_text=card.extra_name_text,
             pokemons=card.pokemons_in_art,
         )
+        card.pokedex_sort_id = _pokedex_id_for_card(card)
     
     return templates.TemplateResponse(
         "cards.html", 
@@ -1076,7 +1134,9 @@ async def add_selected_cards_to_group(
         raise HTTPException(status_code=422, detail="Choose a group.")
 
     result = await db.execute(
-        select(Card).where(
+        select(Card)
+        .options(selectinload(Card.groups))
+        .where(
             Card.id.in_(card_ids),
             Card.owner_id == current_user.id,
         )
@@ -1087,6 +1147,9 @@ async def add_selected_cards_to_group(
 
     for card in cards:
         card.group_id = group.id
+        memberships = getattr(card, "groups", None)
+        if memberships is not None and group not in memberships:
+            memberships.append(group)
     await db.commit()
 
     return {
@@ -1276,10 +1339,12 @@ async def add_images_page(
 @app.post("/cards/add-images")
 async def add_cards_from_images(
     pictures: List[UploadFile] = File(...),
+    card_types: Optional[List[str]] = Form(None),
     group_id: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    selected_card_types = parse_bulk_card_types(card_types, len(pictures))
     group = await get_owned_card_group(db, current_user.id, group_id)
     written_paths = []
     added_count = 0
@@ -1287,7 +1352,7 @@ async def add_cards_from_images(
     os.makedirs("static/uploads", exist_ok=True)
 
     try:
-        for picture in pictures:
+        for picture, selected_card_type in zip(pictures, selected_card_types):
             metadata = parse_card_filename(picture.filename or "")
             try:
                 name = card_name_from_filename(picture.filename or "")
@@ -1317,13 +1382,18 @@ async def add_cards_from_images(
                 "color_value": color_value,
                 "owner_id": current_user.id,
                 "group_id": group.id if group else None,
-                "pokemons_in_art": await pokemon_for_card_name(db, name),
+                "groups": [group] if group else [],
+                "pokemons_in_art": (
+                    await pokemon_for_card_name(db, name)
+                    if selected_card_type == "pokemon"
+                    else []
+                ),
             }
             if metadata is not None and metadata.number is not None:
                 card_values["number"] = metadata.number
             if metadata is not None and metadata.price is not None:
                 card_values["value"] = float(metadata.price)
-            db.add(PokemonCard(**card_values))
+            db.add(CARD_TYPE_CLASSES[selected_card_type](**card_values))
             added_count += 1
 
         if not added_count:
@@ -1464,10 +1534,12 @@ async def read_crop_image_uploads(
 async def save_cropped_cards(
     names: List[str] = Form(...),
     pictures: List[UploadFile] = File(...),
+    card_types: Optional[List[str]] = Form(None),
     group_id: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    selected_card_types = parse_bulk_card_types(card_types, len(pictures))
     group = await get_owned_card_group(db, current_user.id, group_id)
     uploads = await read_crop_image_uploads(names, pictures)
     cards = []
@@ -1475,7 +1547,9 @@ async def save_cropped_cards(
     os.makedirs("static/uploads", exist_ok=True)
 
     try:
-        for (name, content, extension), raw_name in zip(uploads, names):
+        for (name, content, extension), raw_name, selected_card_type in zip(
+            uploads, names, selected_card_types
+        ):
             metadata = parse_card_filename(raw_name)
             card_name = metadata.name if metadata is not None else name
             try:
@@ -1499,13 +1573,18 @@ async def save_cropped_cards(
                 "color_value": color_value,
                 "owner_id": current_user.id,
                 "group_id": group.id if group else None,
-                "pokemons_in_art": await pokemon_for_card_name(db, card_name),
+                "groups": [group] if group else [],
+                "pokemons_in_art": (
+                    await pokemon_for_card_name(db, card_name)
+                    if selected_card_type == "pokemon"
+                    else []
+                ),
             }
             if metadata is not None and metadata.number is not None:
                 card_values["number"] = metadata.number
             if metadata is not None and metadata.price is not None:
                 card_values["value"] = float(metadata.price)
-            cards.append(PokemonCard(**card_values))
+            cards.append(CARD_TYPE_CLASSES[selected_card_type](**card_values))
 
         db.add_all(cards)
         await db.commit()
@@ -1518,7 +1597,7 @@ async def save_cropped_cards(
 
     return {
         "cards": [
-            {"id": card.id, "name": card.name}
+            {"id": card.id, "name": card.name, "card_type": card.card_type}
             for card in cards
         ]
     }
@@ -1847,13 +1926,16 @@ async def edit_card_page(
     
     groups = await list_user_card_groups(db, current_user.id)
     card_sets = await list_card_sets(db)
+    selected_group_ids = [group.id for group in card.groups]
+    if card.group_id is not None and card.group_id not in selected_group_ids:
+        selected_group_ids.append(card.group_id)
     return templates.TemplateResponse(
         "edit.html", 
         {
             "request": request,
             "card": card,
             "groups": groups,
-            "selected_group_ids": [group.id for group in card.groups],
+            "selected_group_ids": selected_group_ids,
             "origin_region": origin_region_for_card(
                 card_type=card.card_type,
                 name=card.name,
@@ -2252,6 +2334,7 @@ async def edit_card(
                 extra_name_text=getattr(card, "extra_name_text", None),
                 pokemons=getattr(card, "pokemons_in_art", []),
             ),
+            "pokedex_id": _pokedex_id_for_card(card),
             "color_value": card.color_value,
             "picture_path": get_card_front_image(card),
             "front_img": get_card_front_image(card),
@@ -2437,6 +2520,7 @@ async def bulk_update_cards(
         current_user.id,
         condition=condition,
         value=update.value,
+        group_id=update.group_id,
     )
 
 

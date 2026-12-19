@@ -326,6 +326,18 @@
                         </span>
                     </div>
                 </div>
+                <label class="form-label small mb-1 d-block mt-2">
+                    Card type
+                    <select
+                        data-role="cardType"
+                        class="form-select form-select-sm mt-1"
+                        aria-label="Card type for this card"
+                    >
+                        <option value="pokemon" selected>Pokémon</option>
+                        <option value="trainer">Trainer</option>
+                        <option value="energy">Energy</option>
+                    </select>
+                </label>
                 <div class="image-item-actions">
                     <button data-role="crop" class="btn btn-sm btn-outline-primary" type="button">
                         <i class="bi bi-crop"></i>
@@ -533,5 +545,5 @@
 
 {% block extra_js %}
 <script src="/static/card_dimensions.js"></script>
-<script src="/static/crop_cards.js?v=2"></script>
+<script src="/static/crop_cards.js?v=3"></script>
 {% endblock %}

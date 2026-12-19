@@ -105,6 +105,95 @@ class CardListFilterTests(unittest.IsolatedAsyncioTestCase):
         query = str(db.execute.await_args.args[0])
         self.assertIn("cards.id ASC", query)
 
+    async def test_pokedex_sort_loads_cards_before_ordering_by_pokedex_index(self):
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: [])
+                )
+            )
+        )
+        with patch.object(
+            main, "list_user_card_groups", new=AsyncMock(return_value=[])
+        ), patch.object(
+            main, "get_owned_card_group", new=AsyncMock(return_value=None)
+        ), patch.object(
+            main.templates, "TemplateResponse", return_value="response"
+        ) as template:
+            await main.list_cards(
+                request=object(),
+                sort_by="pokedex",
+                sort_order="desc",
+                db=db,
+                current_user=SimpleNamespace(id=42),
+            )
+
+        query = str(db.execute.await_args.args[0])
+        self.assertIn("cards.id ASC", query)
+        context = template.call_args.args[1]
+        self.assertEqual(context["sort_by"], "pokedex")
+        self.assertEqual(context["sort_order"], "desc")
+
+    def test_order_cards_by_pokedex_index(self):
+        def pokemon_card(name, pokedex_id):
+            return SimpleNamespace(
+                name=name,
+                card_type="pokemon",
+                pokemons_in_art=[SimpleNamespace(pokedex_id=pokedex_id)],
+            )
+
+        cards = [
+            pokemon_card("Pikachu", 25),
+            pokemon_card("Bulbasaur", 1),
+            pokemon_card("Charmander", 4),
+            SimpleNamespace(
+                name="Eevee Expert",
+                card_type="pokemon",
+                pokemons_in_art=[],
+            ),
+            SimpleNamespace(
+                name="Missing Letter",
+                card_type="pokemon",
+                pokemons_in_art=[],
+            ),
+            SimpleNamespace(
+                name="Pikachu Supporter",
+                card_type="trainer",
+                pokemons_in_art=[SimpleNamespace(pokedex_id=25)],
+            ),
+        ]
+
+        ascending = [
+            card.name for card in main.order_cards_by_pokedex(cards)
+        ]
+        descending = [
+            card.name
+            for card in main.order_cards_by_pokedex(cards, descending=True)
+        ]
+
+        self.assertEqual(
+            ascending,
+            [
+                "Bulbasaur",
+                "Charmander",
+                "Pikachu",
+                "Eevee Expert",
+                "Missing Letter",
+                "Pikachu Supporter",
+            ],
+        )
+        self.assertEqual(
+            descending,
+            [
+                "Eevee Expert",
+                "Pikachu",
+                "Charmander",
+                "Bulbasaur",
+                "Missing Letter",
+                "Pikachu Supporter",
+            ],
+        )
+
     async def test_ungrouped_filter_returns_only_cards_without_a_group(self):
         db = SimpleNamespace(
             execute=AsyncMock(

@@ -19,7 +19,9 @@
                 {% set card_name_label = 'Card Pokemon' %}
                 {% set card_type_value = card.card_type %}
                 {% set show_type_change_help = true %}
-                {% set selected_group_ids = card.groups|default([], true)|map(attribute='id')|list %}
+                {% set membership_group_ids = card.groups|default([], true)|map(attribute='id')|list %}
+                {% set primary_group_id = card.group_id if card.group_id is defined and card.group_id is not none else none %}
+                {% set selected_group_ids = membership_group_ids + ([primary_group_id] if primary_group_id is not none and primary_group_id not in membership_group_ids else []) %}
                 {% include "_card_type_group_fields.html" %}
                 {% set card_name_value = card.name %}
                 {% set display_name_value = card.display_name or '' %}
@@ -224,5 +226,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/card_editor.js?v=2"></script>
+<script src="/static/card_editor.js?v=6"></script>
 {% endblock %}

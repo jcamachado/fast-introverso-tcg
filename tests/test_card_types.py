@@ -1,8 +1,13 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import HTTPException
+from starlette.datastructures import Headers, UploadFile
 from sqlalchemy import String, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import selectinload
@@ -10,7 +15,7 @@ from sqlalchemy.orm import selectinload
 from app import main
 from app.main import CARD_LANGUAGE_FLAGS, CARD_LANGUAGE_FLAG_EMOJIS
 from app.database import Base
-from app.models import Card, EnergyCard, Pokemon, PokemonCard, TrainerCard, User
+from app.models import Card, CardGroup, EnergyCard, Pokemon, PokemonCard, TrainerCard, User
 
 
 class CardTypeTests(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +109,181 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(card.is_acespec)
                     self.assertTrue(card.is_special)
                 self.assertEqual(response.status_code, 303)
+
+    def test_single_create_defaults_to_pokemon_card_type(self):
+        template = Path("app/templates/create.html").read_text(encoding="utf-8")
+        type_fields = Path("app/templates/_card_type_group_fields.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("{% set card_type_value = 'pokemon' %}", template)
+        self.assertIn('name="card_type"', type_fields)
+        self.assertIn("{% if card_type_value|default('', true) == type_option.code %}selected{% endif %}", type_fields)
+
+    def test_bulk_card_types_default_to_pokemon_and_reject_invalid(self):
+        self.assertEqual(main.parse_bulk_card_types(None, 2), ["pokemon", "pokemon"])
+        self.assertEqual(
+            main.parse_bulk_card_types(["trainer", ""], 2),
+            ["trainer", "pokemon"],
+        )
+        with self.assertRaises(HTTPException) as error:
+            main.parse_bulk_card_types(["trainer"], 2)
+        self.assertEqual(error.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as error:
+            main.parse_bulk_card_types(["rocket", "pokemon"], 2)
+        self.assertEqual(error.exception.status_code, 422)
+
+    @staticmethod
+    def _bulk_picture(filename: str, content_type: str, payload: bytes) -> UploadFile:
+        return UploadFile(
+            file=BytesIO(payload),
+            filename=filename,
+            headers=Headers({"content-type": content_type}),
+        )
+
+    async def test_bulk_add_images_creates_selected_card_types(self):
+        pictures = [
+            self._bulk_picture(
+                "Professor Research.png", "image/png", b"\x89PNG\r\n\x1a\ntrainer"
+            ),
+            self._bulk_picture(
+                "Pikachu.png", "image/png", b"\x89PNG\r\n\x1a\npokemon"
+            ),
+        ]
+        db = SimpleNamespace(add=Mock(), commit=AsyncMock(), rollback=AsyncMock())
+        original_directory = os.getcwd()
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            try:
+                os.chdir(temporary_directory)
+                with (
+                    patch.object(
+                        main,
+                        "get_owned_card_group",
+                        new=AsyncMock(return_value=None),
+                    ),
+                    patch.object(
+                        main,
+                        "pokemon_for_card_name",
+                        new=AsyncMock(return_value=[]),
+                    ) as pokemon_for_name,
+                    patch.object(
+                        main,
+                        "calculate_color_value",
+                        return_value=[[0, 0, 0]],
+                    ),
+                ):
+                    response = await main.add_cards_from_images(
+                        pictures=pictures,
+                        card_types=["trainer", "pokemon"],
+                        group_id=None,
+                        db=db,
+                        current_user=SimpleNamespace(id="owner-uuid"),
+                    )
+            finally:
+                os.chdir(original_directory)
+
+        created = [call.args[0] for call in db.add.call_args_list]
+        self.assertEqual([type(card) for card in created], [TrainerCard, PokemonCard])
+        self.assertEqual([card.card_type for card in created], ["trainer", "pokemon"])
+        self.assertEqual(created[0].pokemons_in_art, [])
+        pokemon_for_name.assert_awaited_once()
+        self.assertEqual(pokemon_for_name.await_args.args[1], "Pikachu")
+        self.assertIn("bulk_added=2", response.headers["location"])
+
+    async def test_save_cropped_cards_creates_selected_card_types(self):
+        pictures = [
+            self._bulk_picture("Fire Energy.jpg", "image/jpeg", b"\xff\xd8\xffenergy"),
+            self._bulk_picture("Pikachu.jpg", "image/jpeg", b"\xff\xd8\xffpokemon"),
+        ]
+        db = SimpleNamespace(
+            add_all=Mock(), commit=AsyncMock(), rollback=AsyncMock()
+        )
+        original_directory = os.getcwd()
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            try:
+                os.chdir(temporary_directory)
+                with (
+                    patch.object(
+                        main,
+                        "get_owned_card_group",
+                        new=AsyncMock(return_value=None),
+                    ),
+                    patch.object(
+                        main,
+                        "pokemon_for_card_name",
+                        new=AsyncMock(return_value=[]),
+                    ) as pokemon_for_name,
+                    patch.object(
+                        main,
+                        "calculate_color_value",
+                        return_value=[[0, 0, 0]],
+                    ),
+                ):
+                    result = await main.save_cropped_cards(
+                        names=["Fire Energy", "Pikachu"],
+                        pictures=pictures,
+                        card_types=["energy", "pokemon"],
+                        group_id=None,
+                        db=db,
+                        current_user=SimpleNamespace(id="owner-uuid"),
+                    )
+            finally:
+                os.chdir(original_directory)
+
+        created = db.add_all.call_args.args[0]
+        self.assertEqual([type(card) for card in created], [EnergyCard, PokemonCard])
+        self.assertEqual([card.card_type for card in created], ["energy", "pokemon"])
+        self.assertEqual(created[0].pokemons_in_art, [])
+        pokemon_for_name.assert_awaited_once()
+        self.assertEqual(pokemon_for_name.await_args.args[1], "Pikachu")
+        self.assertEqual(
+            [card["card_type"] for card in result["cards"]],
+            ["energy", "pokemon"],
+        )
+
+    async def test_bulk_add_images_assigns_group_and_membership_by_default(self):
+        group = CardGroup(id=5, name="Binder", owner_id="owner-uuid")
+        picture = self._bulk_picture(
+            "Pikachu.png", "image/png", b"\x89PNG\r\n\x1a\npokemon"
+        )
+        db = SimpleNamespace(add=Mock(), commit=AsyncMock(), rollback=AsyncMock())
+        original_directory = os.getcwd()
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            try:
+                os.chdir(temporary_directory)
+                with (
+                    patch.object(
+                        main,
+                        "get_owned_card_group",
+                        new=AsyncMock(return_value=group),
+                    ),
+                    patch.object(
+                        main,
+                        "pokemon_for_card_name",
+                        new=AsyncMock(return_value=[]),
+                    ),
+                    patch.object(
+                        main,
+                        "calculate_color_value",
+                        return_value=[[0, 0, 0]],
+                    ),
+                ):
+                    await main.add_cards_from_images(
+                        pictures=[picture],
+                        group_id="5",
+                        db=db,
+                        current_user=SimpleNamespace(id="owner-uuid"),
+                    )
+            finally:
+                os.chdir(original_directory)
+
+        card = db.add.call_args.args[0]
+        self.assertIsInstance(card, PokemonCard)
+        self.assertEqual(card.group_id, 5)
+        self.assertEqual(list(card.groups), [group])
 
     def test_energy_count_is_limited_to_one_byte(self):
         self.assertEqual(main.parse_energies_provided("255"), 255)

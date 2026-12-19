@@ -760,6 +760,7 @@
                             onchange="this.form.submit()"
                         >
                             <option value="name" {% if sort_by == "name" %}selected{% endif %}>Name</option>
+                            <option value="pokedex" {% if sort_by == "pokedex" %}selected{% endif %}>Pokédex number</option>
                             <option value="quantity" {% if sort_by == "quantity" %}selected{% endif %}>Quantity</option>
                             <option value="price" {% if sort_by == "price" %}selected{% endif %}>Price</option>
                             <option value="color" {% if sort_by == "color" %}selected{% endif %}>Visual similarity</option>
@@ -836,6 +837,18 @@
                     {% endfor %}
                 </div>
             </fieldset>
+
+            <div class="form-check mt-3">
+                <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="hideZeroQuantityFilter"
+                    data-hide-zero-quantity-filter
+                >
+                <label class="form-check-label" for="hideZeroQuantityFilter">
+                    Hide cards with quantity 0
+                </label>
+            </div>
 
         </div>
     </div>
@@ -923,6 +936,18 @@
                                 step="0.01"
                                 placeholder="Leave unchanged"
                             >
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="bulkEditGroup">Add to group</label>
+                            <select id="bulkEditGroup" class="form-select">
+                                <option value="">Leave unchanged</option>
+                                {% for group in groups %}
+                                <option value="{{ group.id }}">{{ group.name }}</option>
+                                {% endfor %}
+                            </select>
+                            {% if not groups %}
+                            <div class="form-text">Create a group before adding cards to one.</div>
+                            {% endif %}
                         </div>
                         <div id="bulkEditStatus" class="small text-danger" role="status" aria-live="polite"></div>
                         <p class="form-text mb-0">Blank fields are left unchanged.</p>
@@ -1094,6 +1119,7 @@
             data-card-value="{{ card.value }}"
             data-card-condition="{{ card.condition or '' }}"
             data-card-region="{{ card.origin_region_name or '' }}"
+            data-card-pokedex-id="{{ card.pokedex_sort_id if card.pokedex_sort_id is not none else '' }}"
             data-card-group-id="{{ card.group_id if card.group_id is not none else '' }}"
             data-grid-image="{{ '/static/' ~ card_front_image if card.has_image else '' }}"
         >
@@ -1290,6 +1316,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/cards.js?v=2" defer></script>
+<script src="/static/cards.js?v=9" defer></script>
 <script src="/static/card-inline-edit.js?v=2" defer></script>
 {% endblock %}

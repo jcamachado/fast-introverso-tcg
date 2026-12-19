@@ -398,6 +398,7 @@
             file: file,
             sourceUrl: URL.createObjectURL(file),
             selected: true,
+            cardType: "pokemon",
             element: element,
             elements: elements,
             stateText: "Scanning",
@@ -437,6 +438,9 @@
         elements.checkbox.addEventListener("change", function () {
             item.selected = elements.checkbox.checked;
             updateBatchActions();
+        });
+        elements.cardType?.addEventListener("change", function () {
+            item.cardType = elements.cardType.value || "pokemon";
         });
         elements.crop.addEventListener("click", function () {
             if (item.cropMode === "manual") {
@@ -706,6 +710,10 @@
                 ? `${imageBaseName(item)}.jpg`
                 : item.file.name;
             formData.append("names", imageBaseName(item));
+            formData.append(
+                "card_types",
+                item.elements.cardType?.value || item.cardType || "pokemon"
+            );
             formData.append(
                 "pictures",
                 image,

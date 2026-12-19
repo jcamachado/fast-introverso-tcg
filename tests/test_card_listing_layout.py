@@ -31,10 +31,10 @@ def make_card(**overrides):
     return card
 
 
-def render_listing(cards):
+def render_listing(cards, groups=None):
     return main.templates.get_template("cards.html").render(
         cards=cards,
-        groups=[],
+        groups=groups or [],
         group_colors=main.CARD_GROUP_COLORS,
         group_color_text=main.CARD_GROUP_TEXT_COLORS,
         selected_group=None,
@@ -135,6 +135,16 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('<option value="Hisui">Hisui</option>', rendered)
         self.assertIn('data-card-region="Kanto"', rendered)
 
+    def test_sort_by_pokedex_number_is_available(self):
+        rendered = render_listing([make_card()])
+
+        self.assertIn('<option value="pokedex"', rendered)
+        self.assertIn("Pokédex number", rendered)
+
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn('sortBy === "pokedex"', script)
+        self.assertIn("cardPokedexId", script)
+
     def test_filter_logic_uses_price_operator_and_pokemon_region(self):
         script = Path("static/cards.js").read_text(encoding="utf-8")
 
@@ -152,6 +162,37 @@ class CardListingLayoutTests(unittest.TestCase):
         )
         self.assertIn('card.dataset.cardType === "pokemon"', script)
         self.assertIn('card.dataset.cardRegion === selectedRegion', script)
+        self.assertIn("function saveCardListFilters()", script)
+        self.assertIn("function restoreCardListFilters()", script)
+        self.assertIn('sessionStorage.setItem("cardListFilters"', script)
+        self.assertIn('sessionStorage.removeItem("cardListFilters")', script)
+        self.assertIn("restoreCardListFilters();", script)
+        self.assertIn(
+            'document.getElementById("cardSortBy")?.form?.addEventListener(',
+            script,
+        )
+
+    def test_hide_zero_quantity_filter_is_available(self):
+        rendered = render_listing([
+            make_card(quantity=0),
+            make_card(id=2, quantity=3),
+        ])
+
+        self.assertIn('id="hideZeroQuantityFilter"', rendered)
+        self.assertIn("Hide cards with quantity 0", rendered)
+        self.assertIn('data-card-quantity="0"', rendered)
+        checkbox = re.search(r'<input[^>]*id="hideZeroQuantityFilter"[^>]*>', rendered)
+        self.assertIsNotNone(checkbox)
+        self.assertNotIn("checked", checkbox.group(0))
+
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'hideZeroQuantityFilter.addEventListener("change", applyCardTypeFilter)',
+            script,
+        )
+        self.assertIn("const hideZeroQuantity = hideZeroQuantityFilter.checked;", script)
+        self.assertIn("const matchesQuantity = !hideZeroQuantity || quantity > 0;", script)
+        self.assertIn("|| !matchesQuantity;", script)
 
     def test_set_and_number_share_a_row(self):
         rendered = render_listing([make_card()])
@@ -258,6 +299,44 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn("if (nameInput) nameInput.value = displayName;", script)
         self.assertIn("display_name: name", inline_script)
 
+    def test_client_grid_uses_card_image_not_energy_icon(self):
+        rendered = render_listing([make_card()])
+
+        # The energy icon <img> precedes the front image in each card item,
+        # so the client grid must select the front image by attribute.
+        self.assertLess(
+            rendered.index("/static/template-imgs/energy-imgs/25px/fire.png"),
+            rendered.index("data-card-image"),
+        )
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn(
+            'imageElement: element.querySelector("[data-card-image]")',
+            script,
+        )
+        self.assertNotIn('element.querySelector("img")', script)
+
+    def test_bulk_edit_modal_can_add_selected_cards_to_a_group(self):
+        rendered = render_listing(
+            [make_card()],
+            groups=[
+                SimpleNamespace(
+                    id=7,
+                    name="Favorites",
+                    color="#475569",
+                    description="",
+                )
+            ],
+        )
+
+        self.assertIn('id="bulkEditGroup"', rendered)
+        self.assertIn("Add to group", rendered)
+        self.assertIn('<option value="7">Favorites</option>', rendered)
+
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn('document.getElementById("bulkEditGroup")', script)
+        self.assertIn("payload.group_id = Number(groupId)", script)
+        self.assertIn("card.dataset.cardGroupId = String(result.group_id)", script)
+
     def test_card_creation_actions_are_only_on_my_cards_page(self):
         navbar = Path("app/templates/base.html").read_text(encoding="utf-8")
         home = Path("app/templates/home.html").read_text(encoding="utf-8")
@@ -287,7 +366,7 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('decoding="async"', images[0])
         self.assertIn('loading="lazy"', images[4])
         self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js?v=2" defer></script>', rendered)
+        self.assertIn('<script src="/static/cards.js?v=9" defer></script>', rendered)
         self.assertIn('<script src="/static/card-inline-edit.js?v=2" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)

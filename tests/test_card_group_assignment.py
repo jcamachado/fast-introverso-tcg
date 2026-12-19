@@ -45,8 +45,8 @@ class CardGroupAssignmentTests(unittest.IsolatedAsyncioTestCase):
     async def test_selected_cards_are_assigned_to_the_owned_group(self):
         group = SimpleNamespace(id=5, name="Binder", color="#B91C1C")
         cards = [
-            SimpleNamespace(id=1, group_id=None),
-            SimpleNamespace(id=2, group_id=None),
+            SimpleNamespace(id=1, group_id=None, groups=[]),
+            SimpleNamespace(id=2, group_id=None, groups=[group]),
         ]
         db = SimpleNamespace(
             execute=AsyncMock(
@@ -71,6 +71,7 @@ class CardGroupAssignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["group_name"], "Binder")
         self.assertEqual(result["count"], 2)
         self.assertEqual([card.group_id for card in cards], [5, 5])
+        self.assertEqual([card.groups for card in cards], [[group], [group]])
         db.commit.assert_awaited_once()
 
     async def test_assignment_rejects_cards_not_owned_by_the_user(self):

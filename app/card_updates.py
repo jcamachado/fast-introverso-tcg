@@ -2,9 +2,10 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from typing import Optional
 
-from app.models import Card
+from app.models import Card, CardGroup
 
 
 class CardQuantityUpdate(BaseModel):
@@ -24,6 +25,7 @@ class BulkCardUpdate(BaseModel):
     card_ids: list[int] = Field(min_length=1, max_length=10_000)
     condition: Optional[str] = Field(default=None, max_length=30)
     value: Optional[float] = Field(default=None, ge=0)
+    group_id: Optional[int] = Field(default=None, gt=0)
 
 
 async def persist_card_quantity(
@@ -136,6 +138,7 @@ async def persist_bulk_card_update(
     *,
     condition: Optional[str] = None,
     value: Optional[float] = None,
+    group_id: Optional[int] = None,
 ):
     unique_ids = list(dict.fromkeys(card_ids))
     if len(unique_ids) != len(card_ids):
@@ -143,14 +146,31 @@ async def persist_bulk_card_update(
             status_code=422,
             detail="Selected card IDs must be unique.",
         )
-    if condition is None and value is None:
+    if condition is None and value is None and group_id is None:
         raise HTTPException(
             status_code=422,
-            detail="Set a condition or value to update.",
+            detail="Set a condition, value, or group to update.",
         )
 
+    group = None
+    if group_id is not None:
+        group_result = await db.execute(
+            select(CardGroup).where(
+                CardGroup.id == group_id,
+                CardGroup.owner_id == owner_id,
+            )
+        )
+        group = group_result.scalar_one_or_none()
+        if group is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose a valid group.",
+            )
+
     result = await db.execute(
-        select(Card).where(
+        select(Card)
+        .options(selectinload(Card.groups))
+        .where(
             Card.id.in_(unique_ids),
             Card.owner_id == owner_id,
         )
@@ -167,10 +187,16 @@ async def persist_bulk_card_update(
             card.condition = condition
         if value is not None:
             card.value = value
+        if group is not None:
+            card.group_id = group.id
+            if group not in card.groups:
+                card.groups.append(group)
     await db.commit()
     return {
         "card_ids": unique_ids,
         "condition": condition,
         "value": value,
+        "group_id": group.id if group else None,
+        "group_name": group.name if group else None,
         "count": len(cards),
     }

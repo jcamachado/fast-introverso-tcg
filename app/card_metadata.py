@@ -38,6 +38,7 @@ POKEMON_ENERGY_TYPES = (
     "Darkness",
     "Metal",
     "Fairy",
+    "Dragon",
 )
 ENERGY_CARD_ENERGY_TYPES = POKEMON_ENERGY_TYPES + ("Rainbow",)
 ALL_ENERGY_TYPES = ENERGY_CARD_ENERGY_TYPES

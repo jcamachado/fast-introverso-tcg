@@ -191,6 +191,9 @@ class SetAutocompleteTemplateTests(unittest.TestCase):
                 self.assertIsNotNone(tag)
                 self.assertIn(f'list="{datalist_id}"', tag.group(0))
 
+        self.assertIn('id="set-name-suggestions"', rendered)
+        self.assertIn('aria-controls="set-name-suggestions"', rendered)
+
     def test_set_code_options_suggest_codes_not_names(self):
         card_set = SimpleNamespace(
             name="Twilight Masquerade",
@@ -207,6 +210,46 @@ class SetAutocompleteTemplateTests(unittest.TestCase):
         self.assertIn('value="TWM"', rendered)
         self.assertIn('data-set-name="Twilight Masquerade"', rendered)
         self.assertNotIn('label="Twilight Masquerade"', rendered)
+
+    def test_set_options_show_displayed_total_and_release_year(self):
+        card_sets = [
+            SimpleNamespace(
+                name="POP Series 2",
+                ptcgo_code=None,
+                code="pop2",
+                display_card_total=17,
+                release_year=2005,
+            ),
+            SimpleNamespace(
+                name="POP Series 3",
+                ptcgo_code=None,
+                code="pop3",
+                display_card_total=17,
+                release_year=2006,
+            ),
+            SimpleNamespace(
+                name="Other Set",
+                ptcgo_code="OS",
+                code="other",
+                display_card_total=100,
+                release_year=2020,
+            ),
+        ]
+        rendered = main.templates.get_template("_card_set_options.html").render(
+            card_sets=card_sets
+        )
+
+        for name, code, year in (
+            ("POP Series 2", "pop2", "2005"),
+            ("POP Series 3", "pop3", "2006"),
+        ):
+            with self.subTest(set_name=name):
+                self.assertIn(f'value="{name}"', rendered)
+                self.assertIn(f'label="17 cards · {year}"', rendered)
+                self.assertIn('data-display-total="17"', rendered)
+                self.assertIn(f'data-release-year="{year}"', rendered)
+                self.assertIn(f'data-set-code="{code}"', rendered)
+        self.assertIn('label="100 cards · 2020"', rendered)
 
 
 if __name__ == "__main__":
