@@ -107,6 +107,8 @@ from app.crop_utils import (
 )
 from app.profile_utils import normalize_social_handle, profile_image_extension
 from app.grid_renderer import GridCard, GridTooLargeError, create_card_grid
+from app.grid_styles import GridStyle
+from app.set_images import set_image_paths, set_image_urls
 
 app = FastAPI(title="TCG Collection Manager")
 cards_router = APIRouter(tags=["cards"])
@@ -208,6 +210,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 # Templates
 templates = Jinja2Templates(directory="app/templates")
 templates.env.globals["admin_base_url"] = get_admin_base_url()
+templates.env.globals["set_image_urls"] = set_image_urls
 CARD_SET_CATALOG_PATH = (
     Path(__file__).resolve().parent / "data" / "sets" / "en.json"
 )
@@ -217,6 +220,7 @@ class CardGridRequest(BaseModel):
     card_ids: List[PositiveInt] = Field(min_length=26, max_length=10_000)
     group_id: Optional[PositiveInt] = None
     description: str = Field(default="", max_length=300)
+    grid_style: GridStyle = GridStyle.SANDY_GROUP
 
 
 # Setup admin - wrap in try/except for safety
@@ -1226,6 +1230,13 @@ async def create_server_card_grid(
             return f"{number_in_set}/{display_total}"
         return str(number_in_set)
 
+    def set_logo_for_grid(card: Card) -> Optional[Path]:
+        card_set = getattr(card, "card_set", None)
+        if card_set is None:
+            return None
+        image_paths = set_image_paths(card_set.name)
+        return image_paths["logo"] or image_paths["icon"]
+
     grid_cards = [
         GridCard(
             name=getattr(card, "display_name", None) or card.name,
@@ -1236,6 +1247,7 @@ async def create_server_card_grid(
             price=getattr(card, "value", None),
             number=card_number_for_grid(card),
             language=getattr(card, "language", None),
+            set_logo_path=set_logo_for_grid(card),
         )
         for card in cards
     ]
@@ -1256,6 +1268,7 @@ async def create_server_card_grid(
                 else None
             ),
             grid_language=getattr(current_user, "grid_language", "pt-BR"),
+            grid_style=payload.grid_style.value,
         )
     except GridTooLargeError as error:
         raise HTTPException(status_code=413, detail=str(error)) from error
@@ -2310,6 +2323,9 @@ async def edit_card(
             "flavor_text": card.flavor_text,
             "holo_pattern": card.holo_pattern,
             "collection_name": card.card_set.name if card.card_set else None,
+            "set_image_urls": (
+                set_image_urls(card.card_set.name) if card.card_set else None
+            ),
             "set_code": (
                 card.card_set.ptcgo_code or card.card_set.code
                 if card.card_set

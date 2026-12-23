@@ -1,102 +1,115 @@
 <div class="card-editor-set-block">
-    <div class="card-editor-set-row">
-        <div class="form-group card-editor-set-name-group">
-            <label for="set-name">Set name{{ label_suffix|default('', true) }}</label>
-            <input
-                id="set-name"
-                type="text"
-                name="collection_name"
-                maxlength="100"
-                value="{{ set_name_value|default('', true) }}"
-                list="card-set-name-options"
-                aria-controls="set-name-suggestions"
-                aria-expanded="false"
-                autocomplete="off"
-            >
-            <div
-                id="set-name-suggestions"
-                class="card-editor-set-suggestions"
-                role="listbox"
-                aria-label="Suggested sets"
-                hidden
-            ></div>
+    <div class="card-editor-set-layout">
+        <div class="card-editor-set-fields">
+            <div class="card-editor-set-row">
+                <div class="form-group card-editor-set-name-group">
+                    <label for="set-name">Set name{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="set-name"
+                        type="text"
+                        name="collection_name"
+                        maxlength="100"
+                        value="{{ set_name_value|default('', true) }}"
+                        list="card-set-name-options"
+                        aria-controls="set-name-suggestions"
+                        aria-expanded="false"
+                        autocomplete="off"
+                    >
+                    <div
+                        id="set-name-suggestions"
+                        class="card-editor-set-suggestions"
+                        role="listbox"
+                        aria-label="Suggested sets"
+                        hidden
+                    ></div>
+                </div>
+                <div class="form-group">
+                    <label for="set-code">Set code{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="set-code"
+                        type="text"
+                        name="set_code"
+                        maxlength="30"
+                        value="{{ set_code_value|default('', true) }}"
+                        list="card-set-code-options"
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="number-in-set">Number in set{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="number-in-set"
+                        type="text"
+                        name="number_in_set"
+                        value="{{ number_in_set_value|default('', true) }}"
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="total-number">Set card total{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="total-number"
+                        type="number"
+                        name="total_number"
+                        min="0"
+                        step="1"
+                        value="{{ set_total_value|default('', true) }}"
+                    >
+                </div>
+                <div class="form-group card-editor-set-language">
+                    <label><span class="visually-hidden">Card language</span>&nbsp;</label>
+                    {% set current_language = set_language_value|default('', true) %}
+                    {% include "_language_picker.html" %}
+                </div>
+            </div>
+            <div class="card-editor-release-condition-row">
+                <div class="form-group">
+                    <label for="release-year">Release year{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="release-year"
+                        class="card-editor-release-year-input"
+                        type="text"
+                        inputmode="numeric"
+                        name="release_year"
+                        maxlength="4"
+                        value="{{ release_year_value|default('', true) }}"
+                    >
+                </div>
+                <div class="form-group">
+                    <label for="condition">Condition{{ label_suffix|default('', true) }}</label>
+                    <select id="condition" name="condition" class="form-select card-editor-condition">
+                        <option value="">Select a condition</option>
+                        {% for condition in card_conditions %}
+                        <option value="{{ condition }}" {% if condition_value|default('', true) == condition %}selected{% endif %}>
+                            {{ condition }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="artist">Artist{{ label_suffix|default('', true) }}</label>
+                    <input
+                        id="artist"
+                        type="text"
+                        name="artist"
+                        maxlength="100"
+                        value="{{ artist_value|default('', true) }}"
+                        list="card-artist-options"
+                    >
+                    <datalist id="card-artist-options">
+                        {% for artist in card_artists %}
+                        <option value="{{ artist }}"></option>
+                        {% endfor %}
+                    </datalist>
+                </div>
+            </div>
         </div>
-        <div class="form-group">
-            <label for="set-code">Set code{{ label_suffix|default('', true) }}</label>
-            <input
-                id="set-code"
-                type="text"
-                name="set_code"
-                maxlength="30"
-                value="{{ set_code_value|default('', true) }}"
-                list="card-set-code-options"
-            >
-        </div>
-        <div class="form-group">
-            <label for="number-in-set">Number in set{{ label_suffix|default('', true) }}</label>
-            <input
-                id="number-in-set"
-                type="text"
-                name="number_in_set"
-                value="{{ number_in_set_value|default('', true) }}"
-            >
-        </div>
-        <div class="form-group">
-            <label for="total-number">Set card total{{ label_suffix|default('', true) }}</label>
-            <input
-                id="total-number"
-                type="number"
-                name="total_number"
-                min="0"
-                step="1"
-                value="{{ set_total_value|default('', true) }}"
-            >
-        </div>
-        <div class="form-group card-editor-set-language">
-            <label><span class="visually-hidden">Card language</span>&nbsp;</label>
-            {% set current_language = set_language_value|default('', true) %}
-            {% include "_language_picker.html" %}
-        </div>
-    </div>
-    <div class="card-editor-release-condition-row">
-        <div class="form-group">
-            <label for="release-year">Release year{{ label_suffix|default('', true) }}</label>
-            <input
-                id="release-year"
-                class="card-editor-release-year-input"
-                type="text"
-                inputmode="numeric"
-                name="release_year"
-                maxlength="4"
-                value="{{ release_year_value|default('', true) }}"
-            >
-        </div>
-        <div class="form-group">
-            <label for="condition">Condition{{ label_suffix|default('', true) }}</label>
-            <select id="condition" name="condition" class="form-select card-editor-condition">
-                <option value="">Select a condition</option>
-                {% for condition in card_conditions %}
-                <option value="{{ condition }}" {% if condition_value|default('', true) == condition %}selected{% endif %}>
-                    {{ condition }}
-                </option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="form-group">
-            <label for="artist">Artist{{ label_suffix|default('', true) }}</label>
-            <input
-                id="artist"
-                type="text"
-                name="artist"
-                maxlength="100"
-                value="{{ artist_value|default('', true) }}"
-                list="card-artist-options"
-            >
-            <datalist id="card-artist-options">
-                {% for artist in card_artists %}
-                <option value="{{ artist }}"></option>
-                {% endfor %}
-            </datalist>
-        </div>
+        <aside
+            class="card-editor-set-artwork"
+            data-card-set-artwork
+            aria-label="Set artwork"
+            hidden
+        >
+            <img class="card-editor-set-logo" data-set-artwork-logo alt="">
+            <img class="card-editor-set-icon" data-set-artwork-icon alt="" hidden>
+        </aside>
     </div>
 </div>

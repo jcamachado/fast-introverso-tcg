@@ -149,7 +149,10 @@
     }
 
     .card-item h3 {
+        display: flex;
         flex: 1 1 7rem;
+        align-items: baseline;
+        gap: 0.35rem;
         min-width: 0;
         margin: 0;
         font-size: 1.05rem;
@@ -158,7 +161,8 @@
     }
 
     .card-title-edit-input {
-        width: 100%;
+        flex: 1 1 auto;
+        width: 0;
         min-width: 0;
         padding: 0.1rem 0.25rem;
         border: 1px solid transparent;
@@ -170,6 +174,18 @@
         outline: none;
         transition: border-color 0.12s ease, background-color 0.12s ease,
             box-shadow 0.12s ease;
+    }
+
+    .card-display-number {
+        flex: 0 0 auto;
+        color: var(--muted);
+        font-size: 0.76rem;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .card-display-number[hidden] {
+        display: none;
     }
 
     .card-title-edit-input:hover,
@@ -267,6 +283,61 @@
 
     .card-set-number-row p:first-child {
         flex: 1 1 auto;
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+    }
+
+    .card-set-display {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        align-items: center;
+        gap: 0.3rem;
+        overflow: hidden;
+    }
+
+    .card-set-artwork-inline {
+        display: inline-flex;
+        width: 3.75rem;
+        height: 1.1rem;
+        flex: 0 0 3.75rem;
+        align-items: center;
+        justify-content: center;
+        gap: 0.2rem;
+        vertical-align: middle;
+    }
+
+    .card-set-artwork-inline[hidden] {
+        display: none;
+    }
+
+    .card-set-artwork-inline img[data-card-set-logo] {
+        display: block;
+        width: 2.7rem;
+        height: 1.05rem;
+        flex: 0 0 2.7rem;
+        object-fit: contain;
+    }
+
+    .card-set-artwork-inline img[data-card-set-icon] {
+        display: block;
+        width: 0.85rem;
+        height: 0.85rem;
+        flex: 0 0 0.85rem;
+        object-fit: contain;
+    }
+
+    .card-set-artwork-inline img[hidden] {
+        display: none;
+    }
+
+    .card-set-display [data-card-field="collection"] {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .card-quantity-value-row {
@@ -292,14 +363,59 @@
         flex-basis: 100%;
     }
 
+    .card-price-group {
+        flex: 1 1 7rem;
+        min-width: 7rem;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.2rem;
+    }
+
+    .card-price-group .card-inline-status {
+        flex-basis: auto;
+    }
+
+    .card-price-controls-row {
+        display: flex;
+        width: 100%;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 0.25rem;
+    }
+
+    .card-price-controls-row .card-value-controls {
+        flex: 1 1 auto;
+        min-width: 0;
+        flex-wrap: nowrap;
+    }
+
+    .card-price-controls-row .card-value-input {
+        flex: 1 1 4.5rem;
+    }
+
+    .card-price-controls-row .card-language-tag {
+        width: 1.35rem;
+        height: 1.35rem;
+        flex: 0 0 1.35rem;
+        margin-bottom: 0.1rem;
+        padding: 0.1rem;
+    }
+
+    .card-price-controls-row .card-language-tag img {
+        width: 1rem;
+        height: 1rem;
+        flex-basis: 1rem;
+    }
+
+    .card-value-input::placeholder {
+        color: var(--muted);
+        opacity: 0.65;
+    }
+
     .card-value-controls .card-inline-status {
         flex: 0 1 auto;
         flex-basis: auto;
         white-space: nowrap;
-    }
-
-    .card-quantity-value-row .card-value-controls {
-        flex-wrap: wrap;
     }
 
     .card-item > img,
@@ -873,6 +989,13 @@
                         ></button>
                     </div>
                     <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label" for="gridStyleSelect">Grid style</label>
+                            <select id="gridStyleSelect" class="form-select">
+                                <option value="sandy_group" selected>Sandy Group</option>
+                                <option value="dotamengo">Dotamengo</option>
+                            </select>
+                        </div>
                         <label class="form-label" for="gridDescriptionInput">Text to display in the grid header</label>
                         <textarea
                             id="gridDescriptionInput"
@@ -1103,12 +1226,15 @@
     >
         {% for card in cards %}
         {% set card_front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
+        {% set card_set_artwork = set_image_urls(card.card_set.name) if card.card_set else {'logo': none, 'icon': none} %}
         <div
             class="card-item"
             data-id="{{ card.id }}"
             data-card-type="{{ card.card_type }}"
             data-card-name="{{ card.display_name or card.name }}"
             data-card-original-name="{{ card.name }}"
+            data-card-set-logo="{{ card_set_artwork.logo or '' }}"
+            data-card-set-icon="{{ card_set_artwork.icon or '' }}"
             data-card-language="{{ card.language or '' }}"
             data-card-holo-type="{{ card.holo_type or '' }}"
             data-card-energy-types="{{ (card.energy_types or [])|join(',') }}"
@@ -1193,37 +1319,39 @@
                         maxlength="100"
                         aria-label="Edit card name"
                     >
-                </h3>
-                <div class="card-heading-badges">
-                    {% set language_flag = card_language_flags.get((card.language or '')|lower) %}
-                    {% set language_emoji = card_language_flag_emojis.get((card.language or '')|lower) %}
                     <span
-                        class="card-language-tag"
-                        data-card-language-tag
-                        {% if not language_flag and not language_emoji %}hidden{% endif %}
-                        {% if language_flag or language_emoji %}
-                        role="img"
-                        aria-label="Card language: {{ card.language }}"
-                        {% endif %}
-                    >
-                        <img
-                            data-language-flag
-                            {% if language_flag %}src="{{ language_flag }}"{% else %}hidden{% endif %}
-                            alt=""
-                            aria-hidden="true"
-                        >
-                        <span
-                            class="card-language-emoji"
-                            data-language-emoji
-                            aria-hidden="true"
-                            {% if language_flag or not language_emoji %}hidden{% endif %}
-                        >{{ language_emoji or '' }}</span>
-                    </span>
-                </div>
+                        class="card-display-number"
+                        data-card-display-number
+                        {% if not card.number %}hidden{% endif %}
+                        title="Card number / set total"
+                    >{% if card.number %}{{ card.number }}{% if card.card_set and card.card_set.display_card_total is not none %}/{{ card.card_set.display_card_total }}{% endif %}{% endif %}</span>
+                </h3>
             </div>
             <div class="card-set-number-row">
-                <p><strong>Set:</strong> <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span></p>
-                <p><strong>Number:</strong> <span data-card-field="number">{% if card.number and card.card_set and card.card_set.display_card_total is not none %}{{ card.number }}/{{ card.card_set.display_card_total }}{% else %}{{ card.number or 'N/A' }}{% endif %}</span></p>
+                <p>
+                    <strong>Set:</strong>
+                    <span class="card-set-display">
+                        <span
+                            class="card-set-artwork-inline"
+                            data-card-set-artwork-inline
+                            {% if not card_set_artwork.logo and not card_set_artwork.icon %}hidden{% endif %}
+                        >
+                            <img
+                                data-card-set-logo
+                                {% if card_set_artwork.logo %}src="{{ card_set_artwork.logo }}"{% else %}hidden{% endif %}
+                                alt=""
+                                aria-hidden="true"
+                            >
+                            <img
+                                data-card-set-icon
+                                {% if card_set_artwork.icon %}src="{{ card_set_artwork.icon }}"{% else %}hidden{% endif %}
+                                alt=""
+                                aria-hidden="true"
+                            >
+                        </span>
+                        <span data-card-field="collection">{{ card.card_set.name if card.card_set else 'N/A' }}</span>
+                    </span>
+                </p>
             </div>
             <div class="card-quantity-value-row">
                 <div class="card-quantity-value-group">
@@ -1235,30 +1363,56 @@
                     </div>
                     <div class="card-inline-status small text-muted" data-quantity-status aria-live="polite"></div>
                 </div>
-                <div class="card-quantity-value-group">
-                    <label class="form-label" for="card-value-{{ card.id }}">Value</label>
-                    <div class="card-value-controls">
-                        <span>R$</span>
-                        <input
-                            id="card-value-{{ card.id }}"
-                            class="form-control form-control-sm card-value-input"
-                            type="text"
-                            inputmode="decimal"
-                            value="{{ '%.2f'|format(card.value) }}"
-                            data-saved-value="{{ card.value }}"
-                            data-card-value
-                            aria-label="Card value in Brazilian reais"
+                <div class="card-quantity-value-group card-price-group">
+                    <div class="card-price-controls-row">
+                        <div class="card-value-controls">
+                            <span>R$</span>
+                            <input
+                                id="card-value-{{ card.id }}"
+                                class="form-control form-control-sm card-value-input"
+                                type="text"
+                                inputmode="decimal"
+                                value="{{ '%.2f'|format(card.value) if card.value is not none and card.value > 0 else '' }}"
+                                data-saved-value="{{ card.value }}"
+                                data-card-value
+                                placeholder="Price"
+                                aria-label="Card price in Brazilian reais"
+                            >
+                            <button
+                                class="btn btn-sm btn-outline-primary card-value-confirm-btn"
+                                type="button"
+                                data-value-save
+                                aria-label="Save value"
+                                title="Save value"
+                                hidden
+                            ><i class="bi bi-check-lg" aria-hidden="true"></i></button>
+                        </div>
+                        {% set language_flag = card_language_flags.get((card.language or '')|lower) %}
+                        {% set language_emoji = card_language_flag_emojis.get((card.language or '')|lower) %}
+                        <span
+                            class="card-language-tag"
+                            data-card-language-tag
+                            {% if not language_flag and not language_emoji %}hidden{% endif %}
+                            {% if language_flag or language_emoji %}
+                            role="img"
+                            aria-label="Card language: {{ card.language }}"
+                            {% endif %}
                         >
-                        <button
-                            class="btn btn-sm btn-outline-primary card-value-confirm-btn"
-                            type="button"
-                            data-value-save
-                            aria-label="Save value"
-                            title="Save value"
-                            hidden
-                        ><i class="bi bi-check-lg" aria-hidden="true"></i></button>
-                        <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
+                            <img
+                                data-language-flag
+                                {% if language_flag %}src="{{ language_flag }}"{% else %}hidden{% endif %}
+                                alt=""
+                                aria-hidden="true"
+                            >
+                            <span
+                                class="card-language-emoji"
+                                data-language-emoji
+                                aria-hidden="true"
+                                {% if language_flag or not language_emoji %}hidden{% endif %}
+                            >{{ language_emoji or '' }}</span>
+                        </span>
                     </div>
+                    <div class="card-inline-status small text-muted" data-value-status aria-live="polite"></div>
                 </div>
             </div>
         </div>
@@ -1316,6 +1470,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/cards.js?v=9" defer></script>
-<script src="/static/card-inline-edit.js?v=2" defer></script>
+<script src="/static/cards.js?v=13" defer></script>
+<script src="/static/card-inline-edit.js?v=3" defer></script>
 {% endblock %}

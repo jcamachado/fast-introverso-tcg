@@ -193,6 +193,9 @@ class SetAutocompleteTemplateTests(unittest.TestCase):
 
         self.assertIn('id="set-name-suggestions"', rendered)
         self.assertIn('aria-controls="set-name-suggestions"', rendered)
+        self.assertIn('data-card-set-artwork', rendered)
+        self.assertIn('data-set-artwork-logo', rendered)
+        self.assertIn('data-set-artwork-icon', rendered)
 
     def test_set_code_options_suggest_codes_not_names(self):
         card_set = SimpleNamespace(
@@ -249,7 +252,20 @@ class SetAutocompleteTemplateTests(unittest.TestCase):
                 self.assertIn('data-display-total="17"', rendered)
                 self.assertIn(f'data-release-year="{year}"', rendered)
                 self.assertIn(f'data-set-code="{code}"', rendered)
+                self.assertIn('data-set-logo="/static/template-imgs/set_img/', rendered)
+                self.assertIn('data-set-icon="/static/template-imgs/set_img/', rendered)
         self.assertIn('label="100 cards · 2020"', rendered)
+
+    def test_set_autocomplete_updates_the_side_artwork_preview(self):
+        script = Path("static/card_editor.js").read_text(encoding="utf-8")
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+
+        self.assertIn("function showSetArtwork(option)", script)
+        self.assertIn("option?.dataset.setLogo", script)
+        self.assertIn("option?.dataset.setIcon", script)
+        self.assertIn('artwork.className = "card-editor-set-suggestion-artwork"', script)
+        self.assertIn(".card-editor-set-artwork", styles)
+        self.assertIn("@media (max-width: 575.98px)", styles)
 
 
 if __name__ == "__main__":

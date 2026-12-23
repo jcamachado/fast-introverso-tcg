@@ -2,6 +2,7 @@ let cardCheckboxes = Array.from(document.querySelectorAll(".select-checkbox"));
 const shareGridButton = document.getElementById("shareGridButton");
 const shareGridLabel = document.getElementById("shareGridLabel");
 const gridDescriptionInput = document.getElementById("gridDescriptionInput");
+const gridStyleSelect = document.getElementById("gridStyleSelect");
 const gridDescriptionModal = document.getElementById("gridDescriptionModal");
 const gridDescriptionForm = document.getElementById("gridDescriptionForm");
 const deleteSelectedButton = document.getElementById("deleteSelectedButton");
@@ -800,6 +801,18 @@ function drawGridCard(context, card, index, layout) {
         layout.frameStyle,
         index
     );
+    if (layout.crackStyle) {
+        drawGridStyleCracks(
+            context,
+            x,
+            y,
+            layout.cellWidth,
+            cardImageHeight,
+            layout.cardBorderWidth,
+            index + 1,
+            layout.crackStyle
+        );
+    }
     context.restore();
     if (layout.showCardDetails && layout.plaqueStyle.enabled) {
         drawPlaque(
@@ -904,13 +917,19 @@ function createGridCanvas(
     avatar,
     showCardDetails = false,
     sourceCellWidths = [],
-    headerDustSeed = 1
+    headerDustSeed = 1,
+    gridStyleName = "sandy_group"
 ) {
     const columns = Math.ceil(Math.sqrt(cardCount));
     const rows = Math.ceil(cardCount / columns);
-    const frameStyle = CARD_GRID_RENDER_CONFIG.frame;
-    const plaqueStyle = CARD_GRID_RENDER_CONFIG.plaque;
-    const particleEffects = CARD_GRID_RENDER_CONFIG.particles;
+    const renderStyle = resolveCardGridStyle(
+        gridStyleName,
+        shareGridButton.dataset.gridBackgroundColor,
+        shareGridButton.dataset.gridTextColor
+    );
+    const frameStyle = renderStyle.frame;
+    const plaqueStyle = renderStyle.plaque;
+    const particleEffects = renderStyle.particles;
     const gap = 24;
     const sideBorderWidth = frameStyle.type === "none"
         ? 0
@@ -934,11 +953,11 @@ function createGridCanvas(
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Unable to create the grid canvas.");
 
-    const groupColor = shareGridButton.dataset.gridBackgroundColor;
-    const groupTextColor = shareGridButton.dataset.gridTextColor;
+    const groupColor = renderStyle.cardBackground;
+    const groupTextColor = renderStyle.cardTextColor;
     const styledHeader = {
         ...header,
-        textColor: groupTextColor || "#1f2937"
+        textColor: renderStyle.headerTextColor || "#1f2937"
     };
     let headerLayout;
     let cellHeight;
@@ -991,8 +1010,8 @@ function createGridCanvas(
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
     const backdrop = context.createLinearGradient(0, 0, 0, canvas.height);
-    backdrop.addColorStop(0, "#f4f6fa");
-    backdrop.addColorStop(1, "#e5eaf3");
+    backdrop.addColorStop(0, renderStyle.pageTop);
+    backdrop.addColorStop(1, renderStyle.pageBottom);
     context.fillStyle = backdrop;
     context.fillRect(0, 0, canvas.width, canvas.height);
     if (
@@ -1018,6 +1037,28 @@ function createGridCanvas(
         sideBorderWidth,
         frameStyle
     );
+    if (renderStyle.cracks) {
+        drawGridStyleCracks(
+            context,
+            0,
+            0,
+            sideBorderWidth,
+            canvas.height,
+            sideBorderWidth,
+            headerDustSeed + 17,
+            renderStyle.cracks
+        );
+        drawGridStyleCracks(
+            context,
+            canvas.width - sideBorderWidth,
+            0,
+            sideBorderWidth,
+            canvas.height,
+            sideBorderWidth,
+            headerDustSeed + 29,
+            renderStyle.cracks
+        );
+    }
 
     const layout = {
         columns,
@@ -1029,6 +1070,8 @@ function createGridCanvas(
             : Math.max(1, Math.round(frameStyle.widthRatio * cellWidth)),
         showCardDetails,
         frameStyle,
+        gridStyle: renderStyle.name,
+        crackStyle: renderStyle.cracks,
         plaqueStyle,
         particleEffects,
         gap,
@@ -1098,7 +1141,8 @@ async function downloadServerGrid(selected) {
             group_id: shareGridButton.dataset.gridGroupId
                 ? Number(shareGridButton.dataset.gridGroupId)
                 : null,
-            description: gridDescriptionInput.value.trim()
+            description: gridDescriptionInput.value.trim(),
+            grid_style: gridStyleSelect.value
         })
     });
     if (!response.ok) {
@@ -1147,6 +1191,7 @@ async function downloadSelectedGrid(event) {
 
         let avatar = null;
         let cardImages = [];
+        let setLogoImages = [];
         let energyIconImages = [];
         try {
         const cards = selected.map((element, index) => ({
@@ -1171,6 +1216,7 @@ async function downloadSelectedGrid(event) {
             dustSeed: Number(element.dataset.id) || index + 1,
             imageSource: element.dataset.gridImage,
             imageElement: element.querySelector("[data-card-image]"),
+            setLogoSource: element.dataset.cardSetLogo || element.dataset.cardSetIcon || "",
             language: element.dataset.cardLanguage || ""
         }));
         if (cards.length > 10_000) {
@@ -1199,12 +1245,28 @@ async function downloadSelectedGrid(event) {
             profileName: shareGridButton.dataset.gridProfileName || ""
         };
         const gridEffectsPromise = cards.length <= 25
-            ? loadScriptOnce("/static/grid_effects.js")
+            ? loadScriptOnce("/static/grid_effects.js?v=3")
             : Promise.resolve();
         avatar = await loadGridImage(shareGridButton.dataset.gridAvatar);
             cardImages = await Promise.all(
                 cards.map((card) => loadGridImage(card.imageSource, card.imageElement))
             );
+            const setLogoSources = [...new Set(
+                cards.map((card) => card.setLogoSource).filter(Boolean)
+            )];
+            const setLogoEntries = await Promise.all(
+                setLogoSources.map(async (source) => [
+                    source,
+                    await loadGridImage(source)
+                ])
+            );
+            const setLogoBySource = new Map(setLogoEntries);
+            setLogoImages = setLogoEntries
+                .map(([, image]) => image)
+                .filter(Boolean);
+            cards.forEach((card) => {
+                card.setLogo = setLogoBySource.get(card.setLogoSource) || null;
+            });
             await gridEffectsPromise;
         const energyIconsByType = {};
         const gridEnergyTypes = [...new Set(
@@ -1232,14 +1294,15 @@ async function downloadSelectedGrid(event) {
             (seed, card) => (seed + card.dustSeed) >>> 0,
             0
         );
-        const { canvas, columns, rows, drawCard } = createGridCanvas(
-            cards.length,
-            header,
-            avatar,
-            cards.length <= 25,
-            sourceCellWidths,
-            headerDustSeed
-        );
+            const { canvas, columns, rows, drawCard } = createGridCanvas(
+                cards.length,
+                header,
+                avatar,
+                cards.length <= 25,
+                sourceCellWidths,
+                headerDustSeed,
+                gridStyleSelect.value
+            );
         let failedImageCount = cardImages.filter(
             (image, index) => cards[index].imageSource && !image
         ).length;
@@ -1261,6 +1324,7 @@ async function downloadSelectedGrid(event) {
                         image: cardImages[index],
                         quantity: card.quantity,
                         condition: card.condition,
+                        setLogo: card.setLogo,
                         dustSeed: card.dustSeed
                     },
                     index
@@ -1291,6 +1355,7 @@ async function downloadSelectedGrid(event) {
     } finally {
         releaseGridImage(avatar);
         cardImages.forEach(releaseGridImage);
+        setLogoImages.forEach(releaseGridImage);
         energyIconImages.forEach(releaseGridImage);
         stopGridDownloadAnimation();
         gridDownloadRunning = false;
@@ -1465,6 +1530,27 @@ function updateCardListItem(cardElement, updatedCard) {
     const energyIcons = cardElement.querySelector("[data-card-energy-types]");
     if (energyIcons) renderCardEnergyIcons(energyIcons, updatedEnergyTypes);
     cardElement.dataset.cardCollection = updatedCard.collection_name || "";
+    const setArtwork = updatedCard.set_image_urls || {};
+    cardElement.dataset.cardSetLogo = setArtwork.logo || "";
+    cardElement.dataset.cardSetIcon = setArtwork.icon || "";
+    const setArtworkWrapper = cardElement.querySelector(
+        "[data-card-set-artwork-inline]"
+    );
+    if (setArtworkWrapper) {
+        const logoImage = setArtworkWrapper.querySelector("[data-card-set-logo]");
+        const iconImage = setArtworkWrapper.querySelector("[data-card-set-icon]");
+        if (logoImage) {
+            logoImage.hidden = !setArtwork.logo;
+            if (setArtwork.logo) logoImage.src = setArtwork.logo;
+            else logoImage.removeAttribute("src");
+        }
+        if (iconImage) {
+            iconImage.hidden = !setArtwork.icon;
+            if (setArtwork.icon) iconImage.src = setArtwork.icon;
+            else iconImage.removeAttribute("src");
+        }
+        setArtworkWrapper.hidden = !setArtwork.logo && !setArtwork.icon;
+    }
     cardElement.dataset.cardNumber = updatedCard.number || "";
     cardElement.dataset.cardSetTotal = updatedCard.set_display_total ?? "";
     cardElement.dataset.cardCollectionNumber = updatedCard.collection_number || "";
@@ -1502,15 +1588,19 @@ function updateCardListItem(cardElement, updatedCard) {
         deleteButton.setAttribute("aria-label", `Delete ${displayName}`);
     }
 
-    for (const [field, value] of Object.entries({
-        collection: updatedCard.collection_name,
-        number: formatCardSetNumber(
+    const collectionField = cardElement.querySelector(
+        '[data-card-field="collection"]'
+    );
+    if (collectionField) {
+        collectionField.textContent = updatedCard.collection_name || "N/A";
+    }
+    const displayNumber = cardElement.querySelector("[data-card-display-number]");
+    if (displayNumber) {
+        displayNumber.textContent = formatCardSetNumber(
             updatedCard.number,
             updatedCard.set_display_total
-        )
-    })) {
-        const element = cardElement.querySelector(`[data-card-field="${field}"]`);
-        element.textContent = value || "N/A";
+        );
+        displayNumber.hidden = !updatedCard.number;
     }
 
     const languageTag = cardElement.querySelector("[data-card-language-tag]");
@@ -1604,7 +1694,7 @@ async function loadCardEditor(cardId) {
     window.bootstrap.Modal.getOrCreateInstance(cardEditorModal).show();
 
     try {
-        const editorScriptPromise = loadScriptOnce("/static/card_editor.js?v=6");
+        const editorScriptPromise = loadScriptOnce("/static/card_editor.js?v=7");
         const response = await fetch(`/cards/edit/${encodeURIComponent(cardId)}`, {
             headers: { Accept: "text/html" }
         });
@@ -1833,6 +1923,7 @@ addToGroupName.addEventListener("input", () => {
 addSelectedToGroupForm.addEventListener("submit", addSelectedCardsToGroup);
 gridDescriptionModal.addEventListener("show.bs.modal", () => {
     gridDescriptionInput.value = "";
+    gridStyleSelect.value = "sandy_group";
     window.setTimeout(() => gridDescriptionInput.focus(), 0);
 });
 bulkEditCardsModal.addEventListener("show.bs.modal", () => {

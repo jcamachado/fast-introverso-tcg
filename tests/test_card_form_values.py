@@ -47,6 +47,20 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(".card-editor-small-fields .card-editor-quantity-input", styles)
         self.assertIn("width: 50%", styles)
 
+    def test_edit_modal_quantity_and_price_inputs_are_digit_sized(self):
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+
+        self.assertIn(
+            '#cardEditorModal .card-editor-small-fields input[name="value"]',
+            styles,
+        )
+        self.assertIn("width: calc(9ch + 1rem)", styles)
+        self.assertIn(
+            "#cardEditorModal .card-editor-small-fields .card-editor-quantity-input",
+            styles,
+        )
+        self.assertIn("width: calc(5ch + 1rem)", styles)
+
     def test_blank_optional_integer_is_none(self):
         self.assertIsNone(main.parse_optional_form_int("", "Pokédex ID"))
         self.assertIsNone(main.parse_optional_form_int(None, "Pokédex ID"))

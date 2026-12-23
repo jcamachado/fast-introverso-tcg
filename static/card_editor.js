@@ -74,6 +74,9 @@
         const setNameDatalist = root.querySelector("#card-set-name-options");
         const setCodeDatalist = root.querySelector("#card-set-code-options");
         const setNameSuggestions = root.querySelector("#set-name-suggestions");
+        const setArtworkPanel = root.querySelector("[data-card-set-artwork]");
+        const setArtworkLogo = setArtworkPanel?.querySelector("[data-set-artwork-logo]");
+        const setArtworkIcon = setArtworkPanel?.querySelector("[data-set-artwork-icon]");
         const setNameOptions = Array.from(
             root.querySelectorAll("#card-set-name-options option")
         );
@@ -85,6 +88,29 @@
         let autoFilledValues = null;
         let suggestedSetOptions = [];
         let activeSuggestionIndex = -1;
+
+        function showSetArtwork(option) {
+            if (!setArtworkPanel) return;
+            const logo = option?.dataset.setLogo || "";
+            const icon = option?.dataset.setIcon || "";
+            if (setArtworkLogo) {
+                setArtworkLogo.hidden = !logo;
+                if (logo) setArtworkLogo.src = logo;
+                else setArtworkLogo.removeAttribute("src");
+            }
+            if (setArtworkIcon) {
+                setArtworkIcon.hidden = !icon;
+                if (icon) setArtworkIcon.src = icon;
+                else setArtworkIcon.removeAttribute("src");
+            }
+            setArtworkPanel.hidden = !logo && !icon;
+            if (option) {
+                setArtworkPanel.setAttribute(
+                    "aria-label",
+                    `${option.value} set artwork`
+                );
+            }
+        }
 
         function filterOptionsByTotal(options, datalist, total) {
             if (!datalist) return;
@@ -184,13 +210,39 @@
                     suggestion.setAttribute("role", "option");
                     suggestion.dataset.setNameValue = option.value;
 
+                    const artwork = document.createElement("span");
+                    artwork.className = "card-editor-set-suggestion-artwork";
+                    if (option.dataset.setLogo) {
+                        const logo = document.createElement("img");
+                        logo.className = "card-editor-set-suggestion-logo";
+                        logo.src = option.dataset.setLogo;
+                        logo.loading = "lazy";
+                        logo.decoding = "async";
+                        logo.alt = "";
+                        logo.setAttribute("aria-hidden", "true");
+                        artwork.append(logo);
+                    }
+                    if (option.dataset.setIcon) {
+                        const icon = document.createElement("img");
+                        icon.className = "card-editor-set-suggestion-icon";
+                        icon.src = option.dataset.setIcon;
+                        icon.loading = "lazy";
+                        icon.decoding = "async";
+                        icon.alt = "";
+                        icon.setAttribute("aria-hidden", "true");
+                        artwork.append(icon);
+                    }
+
+                    const copy = document.createElement("span");
+                    copy.className = "card-editor-set-suggestion-copy";
                     const name = document.createElement("span");
                     name.className = "card-editor-set-suggestion-name";
                     name.textContent = option.value;
                     const meta = document.createElement("span");
                     meta.className = "card-editor-set-suggestion-meta";
                     meta.textContent = setSuggestionMeta(option);
-                    suggestion.append(name, meta);
+                    copy.append(name, meta);
+                    suggestion.append(artwork, copy);
                     suggestion.addEventListener("mousedown", (event) => {
                         event.preventDefault();
                         selectSetSuggestion(option);
@@ -222,6 +274,7 @@
             if (releaseYearInput) {
                 releaseYearInput.value = option.dataset.releaseYear || "";
             }
+            showSetArtwork(option);
             autoFilledValues = {
                 name: setNameInput.value,
                 code: setCodeInput.value,
@@ -261,6 +314,7 @@
                 hideSetSuggestions();
                 return;
             }
+            showSetArtwork(null);
             if (
                 autoFilledValues
                 && name !== normalizeSetValue(autoFilledValues.name)
@@ -294,6 +348,11 @@
         if (setNameSuggestions) {
             setNameInput.removeAttribute("list");
         }
+        const initialSetName = normalizeSetValue(setNameInput.value);
+        const initialSetOption = setNameOptions.find(
+            (option) => normalizeSetValue(option.value) === initialSetName
+        );
+        if (initialSetOption) showSetArtwork(initialSetOption);
 
         setNameInput.addEventListener("input", syncCodeFromName);
         setNameInput.addEventListener("change", syncCodeFromName);

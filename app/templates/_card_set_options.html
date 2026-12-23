@@ -3,12 +3,15 @@
     {% set set_total_label = (card_set.display_card_total|string ~ ' cards') if card_set.display_card_total is not none else '' %}
     {% set set_year_label = card_set.release_year|string if card_set.release_year is not none else '' %}
     {% set set_option_label = [set_total_label, set_year_label]|select|join(' · ') %}
+    {% set set_artwork = set_image_urls(card_set.name) %}
     <option
         value="{{ card_set.name }}"
         label="{{ set_option_label }}"
         data-set-code="{{ card_set.ptcgo_code or card_set.code or '' }}"
         data-display-total="{{ card_set.display_card_total if card_set.display_card_total is not none else '' }}"
         data-release-year="{{ card_set.release_year if card_set.release_year is not none else '' }}"
+        data-set-logo="{{ set_artwork.logo or '' }}"
+        data-set-icon="{{ set_artwork.icon or '' }}"
     ></option>
     {% endfor %}
 </datalist>
@@ -19,12 +22,15 @@
     {% set set_total_label = (card_set.display_card_total|string ~ ' cards') if card_set.display_card_total is not none else '' %}
     {% set set_year_label = card_set.release_year|string if card_set.release_year is not none else '' %}
     {% set set_code_label = [card_set.name, set_total_label, set_year_label]|select|join(' · ') %}
+    {% set set_artwork = set_image_urls(card_set.name) %}
     <option
         value="{{ display_set_code }}"
         label="{{ set_code_label }}"
         data-set-name="{{ card_set.name }}"
         data-display-total="{{ card_set.display_card_total if card_set.display_card_total is not none else '' }}"
         data-release-year="{{ card_set.release_year if card_set.release_year is not none else '' }}"
+        data-set-logo="{{ set_artwork.logo or '' }}"
+        data-set-icon="{{ set_artwork.icon or '' }}"
     ></option>
     {% endif %}
     {% endfor %}

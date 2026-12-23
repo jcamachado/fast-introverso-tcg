@@ -194,28 +194,55 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn("const matchesQuantity = !hideZeroQuantity || quantity > 0;", script)
         self.assertIn("|| !matchesQuantity;", script)
 
-    def test_set_and_number_share_a_row(self):
+    def test_card_number_is_visible_after_the_card_name(self):
         rendered = render_listing([make_card()])
 
-        row = rendered[rendered.index('class="card-set-number-row"'):]
-        row = row[: row.index('class="card-quantity-value-row"')]
-        self.assertIn('data-card-field="collection"', row)
-        self.assertIn("Base Set", row)
-        self.assertIn('data-card-field="number"', row)
-        self.assertIn("004/102", row)
+        heading_start = rendered.index('class="card-heading-row"')
+        heading_end = rendered.index('class="card-set-number-row"', heading_start)
+        heading = rendered[heading_start:heading_end]
+        self.assertIn('data-card-name-edit', heading)
+        self.assertIn('data-card-display-number', heading)
+        self.assertIn(">004/102</span>", heading)
+        self.assertLess(
+            heading.index('data-card-name-edit'),
+            heading.index('data-card-display-number'),
+        )
+        self.assertIn('data-card-field="collection"', rendered)
+        self.assertNotIn('data-card-field="number"', rendered)
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn('querySelector("[data-card-display-number]")', script)
+        self.assertIn("formatCardSetNumber(\n            updatedCard.number", script)
 
     def test_quantity_and_value_share_a_row(self):
         rendered = render_listing([make_card()])
 
         row = rendered[rendered.index('class="card-quantity-value-row"'):]
         row = row[: row.index("cardEditorModal")]
-        self.assertEqual(row.count('class="card-quantity-value-group"'), 2)
+        self.assertEqual(row.count('class="card-quantity-value-group'), 2)
         self.assertIn("gap: 0.25rem 0.4rem", rendered)
         self.assertIn("Quantity:", row)
         self.assertIn("data-card-quantity", row)
-        self.assertIn("Value</label>", row)
+        self.assertNotIn("Value</label>", row)
         self.assertIn("data-card-value", row)
-        self.assertLess(row.index("Quantity:"), row.index("Value</label>"))
+        self.assertIn('placeholder="Price"', row)
+        self.assertIn('data-card-language-tag', row)
+        self.assertLess(row.index("Quantity:"), row.index("placeholder=\"Price\""))
+
+    def test_empty_price_uses_price_placeholder(self):
+        rendered = render_listing([make_card(value=0.0)])
+        value_input = re.search(
+            r'<input[^>]*data-card-value[^>]*>',
+            rendered,
+        )
+
+        self.assertIsNotNone(value_input)
+        self.assertIn('value=""', value_input.group(0))
+        self.assertIn('placeholder="Price"', value_input.group(0))
+        self.assertIn(".card-value-input::placeholder", rendered)
+        inline_script = Path("static/card-inline-edit.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('parsed === 0 ? "" : formatCardValue(parsed)', inline_script)
 
     def test_listing_card_image_height_is_reduced(self):
         rendered = render_listing([make_card()])
@@ -247,8 +274,10 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_value_currency_is_not_repeated_in_the_label(self):
         rendered = render_listing([make_card()])
 
-        self.assertIn(">Value</label>", rendered)
+        self.assertNotIn(">Value</label>", rendered)
         self.assertIn("<span>R$</span>", rendered)
+        self.assertIn('placeholder="Price"', rendered)
+        self.assertIn('data-card-language-tag', rendered)
         self.assertNotIn("Value (R$)", rendered)
 
     def test_value_save_button_is_a_circular_checkmark(self):
@@ -263,8 +292,14 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_value_feedback_is_rendered_in_the_save_button_row(self):
         rendered = render_listing([make_card()])
 
-        controls_start = rendered.index('class="card-value-controls"')
-        controls_end = rendered.index("</div>", controls_start)
+        controls_start = rendered.index(
+            'class="card-quantity-value-group card-price-group"'
+        )
+        controls_end = rendered.index(
+            'data-value-status',
+            controls_start,
+        )
+        controls_end = rendered.index("</div>", controls_end)
         controls = rendered[controls_start:controls_end]
         self.assertIn("data-value-save", controls)
         self.assertIn("data-value-status", controls)
@@ -355,6 +390,46 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('class="bi bi-eye"', rendered)
         self.assertIn('title="View Charizard"', rendered)
 
+    def test_set_artwork_is_shown_in_the_listing_when_available(self):
+        rendered = render_listing([
+            make_card(card_set=SimpleNamespace(
+                name="POP Series 2",
+                display_card_total=17,
+            ))
+        ])
+
+        self.assertIn(
+            'data-card-set-logo="/static/template-imgs/set_img/POP%20Series%202.webp"',
+            rendered,
+        )
+        self.assertIn(
+            'src="/static/template-imgs/set_img/POP%20Series%202.webp"',
+            rendered,
+        )
+        self.assertIn(
+            'src="/static/template-imgs/set_img/POP%20Series%202%20-%20icon.webp"',
+            rendered,
+        )
+        self.assertIn("flex: 0 0 3.75rem", rendered)
+        self.assertIn('data-card-field="collection"]', rendered)
+        self.assertIn("text-overflow: ellipsis", rendered)
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn("updatedCard.set_image_urls", script)
+        self.assertIn("data-card-set-artwork-inline", script)
+
+    def test_client_grid_loads_and_draws_the_selected_set_logo(self):
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        effects = Path("static/grid_effects.js").read_text(encoding="utf-8")
+
+        self.assertIn(
+            "setLogoSource: element.dataset.cardSetLogo || element.dataset.cardSetIcon",
+            script,
+        )
+        self.assertIn("const setLogoSources = [...new Set(", script)
+        self.assertIn("setLogo: card.setLogo", script)
+        self.assertIn("if (card.setLogo)", effects)
+        self.assertIn("context.drawImage(card.setLogo", effects)
+
     def test_listing_images_and_scripts_are_loaded_progressively(self):
         cards = [make_card(id=index) for index in range(1, 6)]
         rendered = render_listing(cards)
@@ -366,8 +441,8 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('decoding="async"', images[0])
         self.assertIn('loading="lazy"', images[4])
         self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js?v=9" defer></script>', rendered)
-        self.assertIn('<script src="/static/card-inline-edit.js?v=2" defer></script>', rendered)
+        self.assertIn('<script src="/static/cards.js?v=13" defer></script>', rendered)
+        self.assertIn('<script src="/static/card-inline-edit.js?v=3" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)
 
@@ -383,12 +458,21 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('id="gridDescriptionForm"', rendered)
         self.assertIn('id="gridDescriptionInput"', rendered)
         self.assertIn('placeholder="Optional text for the grid header"', rendered)
+        self.assertIn('id="gridStyleSelect"', rendered)
+        self.assertIn('<option value="sandy_group" selected>Sandy Group</option>', rendered)
+        self.assertIn('<option value="dotamengo">Dotamengo</option>', rendered)
         self.assertIn('id="confirmShareGridButton"', rendered)
         self.assertIn("Share card grid", rendered)
         self.assertNotIn("Create grid", rendered)
         self.assertNotIn("Create card grid", rendered)
         self.assertNotIn("bi-grid-3x3 me-1", rendered)
         self.assertNotIn("data-grid-description", rendered)
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        effects = Path("static/grid_effects.js").read_text(encoding="utf-8")
+        self.assertIn("grid_style: gridStyleSelect.value", script)
+        self.assertIn("gridStyleSelect.value", script)
+        self.assertIn("resolveCardGridStyle(", effects)
+        self.assertIn("drawGridStyleCracks(", effects)
 
     def test_read_only_card_modal_has_a_share_action_in_sticky_header(self):
         rendered = render_listing([make_card()])

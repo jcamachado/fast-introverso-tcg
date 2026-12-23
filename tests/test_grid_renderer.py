@@ -20,6 +20,7 @@ from app.grid_renderer import (
 )
 from app import main
 from app.main import CardGridRequest, create_server_card_grid
+from app.set_images import SET_IMAGE_DIRECTORY
 
 
 class GridRendererTests(unittest.TestCase):
@@ -209,11 +210,71 @@ class GridRendererTests(unittest.TestCase):
             description="My grid title",
         )
         self.assertEqual(payload.description, "My grid title")
+        self.assertEqual(payload.grid_style.value, "sandy_group")
+        dotamengo_payload = CardGridRequest(
+            card_ids=list(range(1, 27)),
+            grid_style="dotamengo",
+        )
+        self.assertEqual(dotamengo_payload.grid_style.value, "dotamengo")
         with self.assertRaises(ValidationError):
             CardGridRequest(
                 card_ids=list(range(1, 27)),
                 description="x" * 301,
             )
+        with self.assertRaises(ValidationError):
+            CardGridRequest(
+                card_ids=list(range(1, 27)),
+                grid_style="unknown",
+            )
+
+    def test_dotamengo_grid_uses_black_red_palette_and_cracked_frames(self):
+        rendered = create_card_grid(
+            [GridCard(name="Example", quantity=1, image_path=None, has_image=False)],
+            grid_style="dotamengo",
+        )
+        try:
+            colors = {
+                color
+                for _, color in rendered.image.getcolors(
+                    rendered.image.width * rendered.image.height
+                )
+            }
+            self.assertIn((9, 9, 11), colors)
+            self.assertIn((169, 14, 36), colors)
+            self.assertIn((240, 44, 67), colors)
+        finally:
+            rendered.image.close()
+
+    def test_grid_draws_set_logo_inside_the_details_plaque(self):
+        with TemporaryDirectory() as directory:
+            logo_path = Path(directory) / "set-logo.png"
+            logo = Image.new("RGBA", (120, 32), "#12e85b")
+            logo.save(logo_path)
+            logo.close()
+
+            rendered = create_card_grid(
+                [
+                    GridCard(
+                        name="Pikachu",
+                        quantity=1,
+                        image_path=None,
+                        has_image=False,
+                        price=3,
+                        number="3/17",
+                        set_logo_path=logo_path,
+                    )
+                ]
+            )
+            try:
+                colors = {
+                    color
+                    for _, color in rendered.image.getcolors(
+                        rendered.image.width * rendered.image.height
+                    )
+                }
+                self.assertIn((18, 232, 91), colors)
+            finally:
+                rendered.image.close()
 
     def test_server_grid_uses_payload_text_not_group_description(self):
         group = SimpleNamespace(
@@ -232,7 +293,10 @@ class GridRendererTests(unittest.TestCase):
                 value=0,
                 number=None,
                 language=None,
-                card_set=None,
+                card_set=SimpleNamespace(
+                    name="POP Series 2",
+                    display_card_total=17,
+                ),
                 group_id=7,
             )
             for card_id in range(1, 27)
@@ -258,11 +322,14 @@ class GridRendererTests(unittest.TestCase):
             card_ids=list(range(1, 27)),
             group_id=7,
             description="Custom grid text",
+            grid_style="dotamengo",
         )
         rendered_options = {}
+        rendered_cards = []
 
-        async def capture_render_options(_function, _cards, **options):
+        async def capture_render_options(_function, grid_cards, **options):
             rendered_options.update(options)
+            rendered_cards.extend(grid_cards)
             raise RuntimeError("stop after capturing render arguments")
 
         async def call_endpoint():
@@ -280,6 +347,11 @@ class GridRendererTests(unittest.TestCase):
 
         asyncio.run(call_endpoint())
         self.assertEqual(rendered_options["description"], "Custom grid text")
+        self.assertEqual(rendered_options["grid_style"], "dotamengo")
+        self.assertEqual(
+            rendered_cards[0].set_logo_path,
+            SET_IMAGE_DIRECTORY / "POP Series 2.webp",
+        )
 
 
 if __name__ == "__main__":

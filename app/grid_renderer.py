@@ -1,4 +1,5 @@
 import math
+import random
 import unicodedata
 import warnings
 from dataclasses import dataclass
@@ -7,6 +8,13 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
+
+from app.grid_styles import (
+    GridStyle,
+    GridStylePalette,
+    GRID_STYLE_PALETTES,
+    normalize_grid_style,
+)
 
 
 MAX_CARD_IMAGE_PIXELS = 60_000_000
@@ -30,6 +38,7 @@ class GridCard:
     price: Optional[float] = None
     number: Optional[str] = None
     language: Optional[str] = None
+    set_logo_path: Optional[Path] = None
 
 
 @dataclass(frozen=True)
@@ -218,13 +227,18 @@ def _layout_for(
     x_handle: str,
     grid_language: str,
     show_card_details: bool,
+    grid_style: GridStyle = GridStyle.SANDY_GROUP,
 ) -> _GridLayout:
     scale = cell_width / BASE_CELL_WIDTH
     columns = math.ceil(math.sqrt(card_count))
     rows = math.ceil(card_count / columns)
     gap = max(1, round(16 * scale))
-    side_border = max(1, round(9 * scale))
-    card_border = max(1, round(6 * scale))
+    if grid_style is GridStyle.DOTAMENGO:
+        side_border = max(1, round(14 * scale))
+        card_border = max(1, round(15 * scale))
+    else:
+        side_border = max(1, round(9 * scale))
+        card_border = max(1, round(6 * scale))
     card_image_height = round(cell_width * CARD_HEIGHT_RATIO)
     details_height = (
         round(cell_width * DETAILS_HEIGHT_RATIO)
@@ -276,6 +290,7 @@ def _fit_layout(
     x_handle: str,
     grid_language: str,
     show_card_details: bool,
+    grid_style: GridStyle = GridStyle.SANDY_GROUP,
 ) -> _GridLayout:
     low = MIN_CELL_WIDTH
     high = target_cell_width
@@ -291,6 +306,7 @@ def _fit_layout(
             x_handle,
             grid_language,
             show_card_details,
+            grid_style,
         )
         if (
             layout.width <= MAX_GRID_DIMENSION
@@ -361,9 +377,83 @@ def _safe_rgb(color: Optional[str], fallback: str) -> Tuple[int, int, int]:
         return ImageColor.getrgb(fallback)[:3]
 
 
-def _draw_backdrop(image: Image.Image) -> None:
-    top = (244, 246, 250)
-    bottom = (229, 234, 243)
+def _draw_cracked_frame(
+    draw: ImageDraw.ImageDraw,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    border: int,
+    seed: int,
+    palette: GridStylePalette,
+) -> None:
+    if border <= 1:
+        return
+    rng = random.Random(seed)
+    crack_width = max(2, round(border * 0.23))
+    highlight_width = max(1, round(crack_width * 0.45))
+    edges = (
+        ("horizontal", x, y, width, border),
+        ("horizontal", x, y + height - border, width, border),
+        ("vertical", x, y, height, border),
+        ("vertical", x + width - border, y, height, border),
+    )
+    for direction, edge_x, edge_y, length, thickness in edges:
+        if length <= thickness * 2:
+            continue
+        segments = max(1, min(5, round(length / max(30, border * 5))))
+        usable_length = max(1, length - thickness * 2.1)
+        for segment_index in range(segments):
+            position = (
+                thickness
+                + usable_length
+                * (segment_index + 0.35 + rng.random() * 0.3)
+                / segments
+            )
+            points = []
+            for point_index in range(5):
+                along = position + point_index * thickness * 0.15
+                across = thickness * (0.18 + rng.random() * 0.64)
+                if direction == "horizontal":
+                    points.append((round(edge_x + along), round(edge_y + across)))
+                else:
+                    points.append((round(edge_x + across), round(edge_y + along)))
+            draw.line(
+                points,
+                fill=palette.frame_accent,
+                width=crack_width,
+                joint="curve",
+            )
+            draw.line(
+                points[1:],
+                fill=palette.crack,
+                width=highlight_width,
+                joint="curve",
+            )
+
+        branch_position = thickness + rng.random() * max(1, length - thickness * 2)
+        if direction == "horizontal":
+            branch_start = (round(edge_x + branch_position), round(edge_y + thickness * 0.5))
+            branch_end = (
+                round(edge_x + branch_position + rng.choice((-1, 1)) * thickness * 0.9),
+                round(edge_y + thickness * 0.95),
+            )
+        else:
+            branch_start = (round(edge_x + thickness * 0.5), round(edge_y + branch_position))
+            branch_end = (
+                round(edge_x + thickness * 0.95),
+                round(edge_y + branch_position + rng.choice((-1, 1)) * thickness * 0.9),
+            )
+        draw.line(
+            (branch_start, branch_end),
+            fill=palette.frame_accent,
+            width=crack_width,
+        )
+
+
+def _draw_backdrop(image: Image.Image, palette: GridStylePalette) -> None:
+    top = _safe_rgb(palette.page_top, "#f4f6fa")
+    bottom = _safe_rgb(palette.page_bottom, "#e5eaf3")
     draw = ImageDraw.Draw(image)
     for y in range(image.height):
         amount = y / max(1, image.height - 1)
@@ -497,6 +587,38 @@ def _draw_wood_frame(
     )
 
 
+def _draw_dotamengo_card_frame(
+    image: Image.Image,
+    width: int,
+    height: int,
+    border: int,
+    seed: int,
+    palette: GridStylePalette,
+) -> None:
+    if border <= 0:
+        return
+    draw = ImageDraw.Draw(image)
+    dark = _safe_rgb(palette.crack, "#100b0d")
+    accent = _safe_rgb(palette.frame, "#a90e24")
+    draw.rectangle((0, 0, width - 1, height - 1), outline=accent, width=border)
+    inset = max(1, round(border * 0.18))
+    draw.rectangle(
+        (inset, inset, width - inset - 1, height - inset - 1),
+        outline=dark,
+        width=max(1, round(border * 0.12)),
+    )
+    _draw_cracked_frame(
+        draw,
+        0,
+        0,
+        width,
+        height,
+        border,
+        seed,
+        palette,
+    )
+
+
 def _draw_side_borders(image: Image.Image, layout: _GridLayout) -> None:
     side = layout.side_border
     height = layout.height
@@ -514,12 +636,51 @@ def _draw_side_borders(image: Image.Image, layout: _GridLayout) -> None:
     )
 
 
+def _draw_dotamengo_side_borders(
+    image: Image.Image,
+    layout: _GridLayout,
+    palette: GridStylePalette,
+) -> None:
+    side = layout.side_border
+    if side <= 0:
+        return
+    draw = ImageDraw.Draw(image)
+    base_color = _safe_rgb(palette.frame, "#100b0d")
+    draw.rectangle((0, 0, side - 1, layout.height - 1), fill=base_color)
+    draw.rectangle(
+        (layout.width - side, 0, layout.width - 1, layout.height - 1),
+        fill=base_color,
+    )
+    _draw_cracked_frame(
+        draw,
+        0,
+        0,
+        side,
+        layout.height,
+        side,
+        seed=17,
+        palette=palette,
+    )
+    _draw_cracked_frame(
+        draw,
+        layout.width - side,
+        0,
+        side,
+        layout.height,
+        side,
+        seed=29,
+        palette=palette,
+    )
+
+
 def _draw_header(
     image: Image.Image,
     layout: _GridLayout,
     profile_name: str,
     text_color: Tuple[int, int, int],
     avatar_image: Optional[Image.Image],
+    palette: GridStylePalette,
+    grid_style: GridStyle,
 ) -> None:
     header = layout.header
     draw = ImageDraw.Draw(image)
@@ -532,9 +693,17 @@ def _draw_header(
             ),
             line,
             font=header.description_font,
-            fill="#536176",
+            fill=(
+                palette.card_text
+                if grid_style is GridStyle.DOTAMENGO
+                else "#536176"
+            ),
             stroke_width=max(1, round(2 * layout.scale)),
-            stroke_fill="#536176",
+            stroke_fill=(
+                palette.card_text
+                if grid_style is GridStyle.DOTAMENGO
+                else "#536176"
+            ),
         )
         draw.text(
             (header.text_x, y),
@@ -542,7 +711,7 @@ def _draw_header(
             font=header.description_font,
             fill=text_color,
             stroke_width=max(1, round(2 * layout.scale)),
-            stroke_fill="#f4f6fa",
+            stroke_fill=palette.page_top,
         )
         y += header.description_line_height
 
@@ -553,7 +722,11 @@ def _draw_header(
             (header.text_x + round(layout.scale), y + round(2 * layout.scale)),
             line,
             font=header.detail_font,
-            fill="#68758a",
+            fill=(
+                palette.card_text
+                if grid_style is GridStyle.DOTAMENGO
+                else "#68758a"
+            ),
         )
         draw.text(
             (header.text_x, y),
@@ -561,7 +734,7 @@ def _draw_header(
             font=header.detail_font,
             fill=text_color,
             stroke_width=max(1, round(layout.scale)),
-            stroke_fill="#f4f6fa",
+            stroke_fill=palette.page_top,
         )
         y += header.detail_line_height
 
@@ -708,6 +881,8 @@ def _draw_grid_card_details(
     layout: _GridLayout,
     card_text_color: Tuple[int, int, int],
     grid_language: str,
+    grid_style: GridStyle,
+    set_logo: Optional[Image.Image],
 ) -> None:
     if not layout.show_card_details:
         return
@@ -732,10 +907,11 @@ def _draw_grid_card_details(
         if language != "en":
             price_text = price_text.replace(",", "\0").replace(".", ",").replace("\0", ".")
     price_label = "Price" if language == "en" else "Preço"
+    has_set_logo = set_logo is not None
     details.append(
         (
             f"{price_label}: R$ {price_text}",
-            max(15, round(34 * scale)),
+            max(15, round((28 if has_set_logo else 34) * scale)),
             True,
             True,
         )
@@ -752,7 +928,17 @@ def _draw_grid_card_details(
 
     draw = ImageDraw.Draw(canvas)
     text_x = x + max(4, round(8 * scale))
-    max_width = layout.cell_width - 2 * max(4, round(8 * scale))
+    text_right = x + layout.cell_width - max(4, round(8 * scale))
+    plaque_top = y + layout.card_image_height
+    plaque_height = layout.cell_height - layout.card_image_height
+    logo = set_logo
+    if logo is not None:
+        logo_gap = max(6, round(8 * scale))
+        logo_x = text_right - logo.width
+        logo_y = plaque_top + plaque_height - logo.height - max(4, round(5 * scale))
+        canvas.paste(logo, (logo_x, logo_y), logo)
+        text_right = logo_x - logo_gap
+    max_width = max(1, text_right - text_x)
     text_y = y + layout.card_image_height + max(3, round(6 * scale))
     for text, font_size, bold, outlined in details:
         font = _font(font_size, bold=bold)
@@ -760,12 +946,20 @@ def _draw_grid_card_details(
         text_options = {
             "font": font,
             "anchor": "lt",
-            "fill": "#111827" if outlined else card_text_color,
+            "fill": (
+                "#fff4f5"
+                if outlined and grid_style is GridStyle.DOTAMENGO
+                else "#111827" if outlined else card_text_color
+            ),
         }
         if outlined:
             text_options.update({
                 "stroke_width": max(2, round(3 * scale)),
-                "stroke_fill": "#ffffff",
+                "stroke_fill": (
+                    "#a90e24"
+                    if grid_style is GridStyle.DOTAMENGO
+                    else "#ffffff"
+                ),
             })
         draw.text((text_x, text_y), fitted, **text_options)
         text_y += max(14, round(font_size * 1.18))
@@ -781,6 +975,9 @@ def _draw_grid_card(
     avatar_image: Optional[Image.Image],
     profile_name: str,
     grid_language: str,
+    grid_style: GridStyle,
+    palette: GridStylePalette,
+    set_logo: Optional[Image.Image],
 ) -> bool:
     x = (
         layout.side_border
@@ -802,7 +999,7 @@ def _draw_grid_card(
             y + layout.cell_height + shadow_offset - 1,
         ),
         radius=max(2, round(8 * layout.scale)),
-        fill="#c6cedb",
+            fill="#24080e" if grid_style is GridStyle.DOTAMENGO else "#c6cedb",
     )
     tile = Image.new(
         "RGBA",
@@ -845,14 +1042,24 @@ def _draw_grid_card(
             grid_language,
         )
 
-    _draw_wood_frame(
-        tile,
-        0,
-        0,
-        layout.cell_width,
-        layout.card_image_height,
-        layout.card_border,
-    )
+    if grid_style is GridStyle.DOTAMENGO:
+        _draw_dotamengo_card_frame(
+            tile,
+            layout.cell_width,
+            layout.card_image_height,
+            layout.card_border,
+            seed=index + 1,
+            palette=palette,
+        )
+    else:
+        _draw_wood_frame(
+            tile,
+            0,
+            0,
+            layout.cell_width,
+            layout.card_image_height,
+            layout.card_border,
+        )
     if card.quantity == 0:
         tile.putalpha(
             tile.getchannel("A").point(lambda alpha: round(alpha * 0.3))
@@ -932,6 +1139,8 @@ def _draw_grid_card(
         layout,
         card_text_color,
         grid_language,
+        grid_style,
+        set_logo,
     )
     tile.close()
     return failed_image
@@ -949,11 +1158,14 @@ def create_card_grid(
     background_color: Optional[str] = None,
     text_color: Optional[str] = None,
     grid_language: str = "pt-BR",
+    grid_style: str = GridStyle.SANDY_GROUP.value,
 ) -> GridRenderResult:
     if not cards:
         raise ValueError("Select at least one card to create a grid.")
 
     grid_language = "en" if grid_language == "en" else "pt-BR"
+    selected_style = normalize_grid_style(grid_style)
+    palette = GRID_STYLE_PALETTES[selected_style]
     available_widths = [
         size[0]
         for card in cards
@@ -974,27 +1186,60 @@ def create_card_grid(
         x_handle,
         grid_language,
         len(cards) <= MAX_CARDS_WITH_DETAILS,
+        selected_style,
     )
-    page_background = _safe_rgb("#e9edf4", "#e9edf4")
-    card_background = _safe_rgb(background_color, "#f4f6fb")
-    card_text_color = _safe_rgb(text_color, "#6c7484")
-    header_text_color = _safe_rgb(text_color, "#1f2937")
+    page_background = _safe_rgb(palette.page_top, "#e9edf4")
+    card_background = _safe_rgb(
+        palette.card_background
+        if selected_style is GridStyle.DOTAMENGO
+        else background_color or palette.card_background,
+        "#f4f6fb",
+    )
+    card_text_color = _safe_rgb(
+        palette.card_text
+        if selected_style is GridStyle.DOTAMENGO
+        else text_color or palette.card_text,
+        "#6c7484",
+    )
+    header_text_color = _safe_rgb(
+        palette.header_text
+        if selected_style is GridStyle.DOTAMENGO
+        else text_color or palette.header_text,
+        "#1f2937",
+    )
     canvas = Image.new("RGB", (layout.width, layout.height), page_background)
-    _draw_backdrop(canvas)
+    _draw_backdrop(canvas, palette)
     avatar_size = max(
         layout.header.avatar_size,
         round(layout.cell_height * 0.4),
         round(52 * layout.scale),
     )
     avatar_image = _load_image(avatar_path, (avatar_size, avatar_size))
+    set_logo_images: dict[Path, Image.Image] = {}
     render_completed = False
     try:
+        plaque_height = layout.cell_height - layout.card_image_height
+        logo_max_size = (
+            max(1, round(layout.cell_width * 0.26)),
+            max(1, round(plaque_height * 0.42)),
+        )
+        for logo_path in {
+            card.set_logo_path
+            for card in cards
+            if card.set_logo_path is not None
+        }:
+            logo = _load_image(logo_path, logo_max_size)
+            if logo is not None:
+                set_logo_images[logo_path] = logo
+
         _draw_header(
             canvas,
             layout,
             profile_name,
             header_text_color,
             avatar_image,
+            palette,
+            selected_style,
         )
         failed_image_count = 0
         for index, card in enumerate(cards):
@@ -1008,9 +1253,15 @@ def create_card_grid(
                 avatar_image,
                 profile_name,
                 grid_language,
+                selected_style,
+                palette,
+                set_logo_images.get(card.set_logo_path),
             ):
                 failed_image_count += 1
-        _draw_side_borders(canvas, layout)
+        if selected_style is GridStyle.DOTAMENGO:
+            _draw_dotamengo_side_borders(canvas, layout, palette)
+        else:
+            _draw_side_borders(canvas, layout)
         result = GridRenderResult(
             image=canvas,
             columns=layout.columns,
@@ -1024,3 +1275,5 @@ def create_card_grid(
             canvas.close()
         if avatar_image is not None:
             avatar_image.close()
+        for logo_image in set_logo_images.values():
+            logo_image.close()

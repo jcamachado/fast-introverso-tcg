@@ -185,6 +185,154 @@ const CARD_GRID_RENDER_CONFIG = {
 };
 window.CARD_GRID_RENDER_CONFIG = CARD_GRID_RENDER_CONFIG;
 
+const CARD_GRID_STYLE_NAMES = Object.freeze({
+    SANDY_GROUP: "sandy_group",
+    DOTAMENGO: "dotamengo"
+});
+
+function resolveCardGridStyle(styleName, groupColor, groupTextColor) {
+    if (styleName !== CARD_GRID_STYLE_NAMES.DOTAMENGO) {
+        return {
+            name: CARD_GRID_STYLE_NAMES.SANDY_GROUP,
+            pageTop: "#f4f6fa",
+            pageBottom: "#e5eaf3",
+            cardBackground: groupColor || "#f4f6fb",
+            cardTextColor: groupTextColor || "#6c7484",
+            headerTextColor: groupTextColor || "#1f2937",
+            cracks: null,
+            frame: CARD_GRID_RENDER_CONFIG.frame,
+            plaque: CARD_GRID_RENDER_CONFIG.plaque,
+            particles: CARD_GRID_RENDER_CONFIG.particles
+        };
+    }
+
+    return {
+        name: CARD_GRID_STYLE_NAMES.DOTAMENGO,
+        pageTop: "#09090b",
+        pageBottom: "#27080e",
+        cardBackground: "#170d10",
+        cardTextColor: "#f3dfe2",
+        headerTextColor: "#fff4f5",
+        cracks: {
+            frame: "#100b0d",
+            accent: "#f02c43",
+            line: "#100b0d",
+            highlight: "#ff7483"
+        },
+        frame: {
+            ...CARD_GRID_RENDER_CONFIG.frame,
+            type: "solid",
+            widthRatio: 15 / 320,
+            sideBorderRatio: 14 / 320,
+            solidColor: "#a90e24"
+        },
+        plaque: {
+            ...CARD_GRID_RENDER_CONFIG.plaque,
+            type: "flat",
+            flatColor: "#a90e24",
+            outerBorderColor: "#100b0d",
+            innerBorderColor: "#f02c43",
+            textColor: "#fff4f5",
+            priceTextColor: "#fff4f5",
+            priceOutlineColor: "#4b0712",
+            rivetColor: "#33070d",
+            rivetHighlightColor: "#ff7483",
+            goldColors: ["#a90e24", "#710b1b", "#c31731", "#8d1023"],
+            specular: { enabled: false }
+        },
+        particles: {
+            ...CARD_GRID_RENDER_CONFIG.particles,
+            cardDust: {
+                ...CARD_GRID_RENDER_CONFIG.particles.cardDust,
+                colors: ["#ff263f", "#9d0b20"],
+                glowColor: "rgba(255, 38, 63, 0.9)",
+                trailColor: "#ff7483",
+                trailGlowColor: "rgba(255, 38, 63, 0.75)"
+            },
+            headerFlow: {
+                ...CARD_GRID_RENDER_CONFIG.particles.headerFlow,
+                colors: ["#ff263f", "#9d0b20"],
+                glowColor: "rgba(255, 38, 63, 0.75)",
+                trailColor: "#ff7483",
+                trailGlowColor: "rgba(255, 38, 63, 0.62)"
+            }
+        }
+    };
+}
+
+function drawGridStyleCracks(context, x, y, width, height, border, seed, style) {
+    if (!style || border <= 1) return;
+    let state = (Number(seed) || 1) >>> 0;
+    const random = () => {
+        state = (state * 1664525 + 1013904223) >>> 0;
+        return state / 0x100000000;
+    };
+    const crackWidth = Math.max(1.5, border * 0.23);
+    const highlightWidth = Math.max(0.9, crackWidth * 0.42);
+    const edges = [
+        ["horizontal", x, y, width, border],
+        ["horizontal", x, y + height - border, width, border],
+        ["vertical", x, y, height, border],
+        ["vertical", x + width - border, y, height, border]
+    ];
+
+    context.save();
+    context.lineCap = "square";
+    context.lineJoin = "bevel";
+    for (const [direction, edgeX, edgeY, length, thickness] of edges) {
+        if (length <= thickness * 2) continue;
+        const segments = Math.max(1, Math.min(5, Math.round(length / Math.max(30, border * 5))));
+        const usableLength = Math.max(1, length - thickness * 2.1);
+        for (let segment = 0; segment < segments; segment += 1) {
+            const position = thickness + usableLength
+                * (segment + 0.35 + random() * 0.3) / segments;
+            const points = [];
+            for (let point = 0; point < 5; point += 1) {
+                const along = position + point * thickness * 0.15;
+                const across = thickness * (0.18 + random() * 0.64);
+                points.push(direction === "horizontal"
+                    ? [edgeX + along, edgeY + across]
+                    : [edgeX + across, edgeY + along]);
+            }
+            context.beginPath();
+            context.moveTo(points[0][0], points[0][1]);
+            for (const [pointX, pointY] of points.slice(1)) {
+                context.lineTo(pointX, pointY);
+            }
+            context.strokeStyle = style.accent;
+            context.lineWidth = crackWidth;
+            context.stroke();
+            context.beginPath();
+            context.moveTo(points[1][0], points[1][1]);
+            for (const [pointX, pointY] of points.slice(2)) {
+                context.lineTo(pointX, pointY);
+            }
+            context.strokeStyle = style.line;
+            context.lineWidth = highlightWidth;
+            context.stroke();
+        }
+
+        const branchPosition = thickness + random() * Math.max(1, length - thickness * 2);
+        const sign = random() < 0.5 ? -1 : 1;
+        const branch = direction === "horizontal"
+            ? [
+                [edgeX + branchPosition, edgeY + thickness * 0.5],
+                [edgeX + branchPosition + sign * thickness * 0.9, edgeY + thickness * 0.95]
+            ]
+            : [
+                [edgeX + thickness * 0.5, edgeY + branchPosition],
+                [edgeX + thickness * 0.95, edgeY + branchPosition + sign * thickness * 0.9]
+            ];
+        context.beginPath();
+        context.moveTo(branch[0][0], branch[0][1]);
+        context.lineTo(branch[1][0], branch[1][1]);
+        context.strokeStyle = style.accent;
+        context.lineWidth = crackWidth;
+        context.stroke();
+    }
+    context.restore();
+}
+
 
 function createWoodGradient(context, x, width, frameStyle, reverse = false) {
     const gradient = context.createLinearGradient(x, 0, x + width, 0);
@@ -508,6 +656,7 @@ function drawGridCardDetails(context, card, x, y, layout) {
     const fontSize = Math.max(11, Math.round(15 * scale));
     const price = Number(card.price);
     const gridLanguage = layout.gridLanguage === "en" ? "en" : "pt-BR";
+    const hasSetLogo = Boolean(card.setLogo);
     const localizedPrice = Number.isFinite(price)
         ? new Intl.NumberFormat(gridLanguage === "en" ? "en-US" : "pt-BR", {
             style: "currency",
@@ -524,7 +673,7 @@ function drawGridCardDetails(context, card, x, y, layout) {
     }
     details.push({
         text: `${gridLanguage === "en" ? "Price" : "Preço"}: ${localizedPrice}`,
-        fontSize: Math.max(15, Math.round(34 * scale)),
+        fontSize: Math.max(15, Math.round((hasSetLogo ? 28 : 34) * scale)),
         bold: true,
         outlined: true
     });
@@ -548,7 +697,27 @@ function drawGridCardDetails(context, card, x, y, layout) {
     const plaqueX = x + plaqueInset;
     const plaqueWidth = layout.cellWidth - 2 * plaqueInset;
     const textX = plaqueX + Math.max(5, Math.round(plaqueStyle.textInset * scale));
-    const maxWidth = plaqueWidth - Math.max(10, Math.round(plaqueStyle.textInset * 2 * scale));
+    const plaqueTop = y + layout.cardImageHeight;
+    const plaqueHeight = layout.cellHeight - layout.cardImageHeight;
+    let setLogoWidth = 0;
+    if (card.setLogo) {
+        const { width, height } = getGridImageDimensions(card.setLogo);
+        const scaleToFit = Math.min(
+            (plaqueWidth * 0.26) / width,
+            (plaqueHeight * 0.42) / height
+        );
+        setLogoWidth = Math.max(1, Math.round(width * scaleToFit));
+        const setLogoHeight = Math.max(1, Math.round(height * scaleToFit));
+        const setLogoX = plaqueX + plaqueWidth - setLogoWidth;
+        const setLogoY = plaqueTop + plaqueHeight - setLogoHeight
+            - Math.max(4, Math.round(5 * scale));
+        context.drawImage(card.setLogo, setLogoX, setLogoY, setLogoWidth, setLogoHeight);
+    }
+    const logoGap = setLogoWidth ? Math.max(5, Math.round(7 * scale)) : 0;
+    const maxWidth = plaqueWidth
+        - Math.max(10, Math.round(plaqueStyle.textInset * 2 * scale))
+        - setLogoWidth
+        - logoGap;
     let textY = y + layout.cardImageHeight
         + Math.max(14, Math.round(plaqueStyle.textTopInset * scale));
 
@@ -587,9 +756,10 @@ function drawGridCardDetails(context, card, x, y, layout) {
 
     details.forEach((detail, index) => {
         context.font = `${detail.bold ? "bold " : ""}${detail.fontSize}px Arial, Helvetica, sans-serif`;
-        const detailMaxWidth = index === 0 && iconsWidth
-            ? Math.max(1, maxWidth - iconsWidth - iconGap)
-            : maxWidth;
+        const detailMaxWidth = Math.max(
+            1,
+            maxWidth - (index === 0 && iconsWidth ? iconsWidth + iconGap : 0)
+        );
         const fittedText = fitGridText(context, detail.text, detailMaxWidth);
         if (detail.outlined) {
             context.lineJoin = "round";

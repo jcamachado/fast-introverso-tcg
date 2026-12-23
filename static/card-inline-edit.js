@@ -107,7 +107,9 @@ document.querySelectorAll(".card-item").forEach((card) => {
 
     function formatValueInput() {
         const parsed = Number(valueInput.dataset.savedValue);
-        if (Number.isFinite(parsed)) valueInput.value = formatCardValue(parsed);
+        if (Number.isFinite(parsed)) {
+            valueInput.value = parsed === 0 ? "" : formatCardValue(parsed);
+        }
     }
 
     function updateQuantityButtons() {
@@ -178,7 +180,7 @@ document.querySelectorAll(".card-item").forEach((card) => {
             savedValue = result.value;
             valueDirty = false;
             valueInput.dataset.savedValue = String(savedValue);
-            valueInput.value = formatCardValue(savedValue);
+            formatValueInput();
             valueSave.hidden = true;
             setInlineStatus(valueStatus, "Saved", true);
         } catch (error) {
@@ -190,7 +192,7 @@ document.querySelectorAll(".card-item").forEach((card) => {
     });
 
     window.addEventListener("app-language-change", () => {
-        if (!valueDirty) valueInput.value = formatCardValue(savedValue);
+        if (!valueDirty) formatValueInput();
     });
 
     window.addEventListener("card-edit-saved", (event) => {
@@ -206,7 +208,7 @@ document.querySelectorAll(".card-item").forEach((card) => {
         savedValue = Number(updatedCard.value);
         valueDirty = false;
         valueInput.dataset.savedValue = String(savedValue);
-        valueInput.value = formatCardValue(savedValue);
+        formatValueInput();
         valueSave.hidden = true;
         quantityStatus.textContent = "";
         valueStatus.textContent = "";
