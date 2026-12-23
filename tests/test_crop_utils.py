@@ -33,6 +33,23 @@ class CropUploadTests(unittest.TestCase):
         )
         self.assertIn("cropOutputWidthPx", worker)
         self.assertIn("cropOutputHeightPx", worker)
+        self.assertIn("cv.COLOR_RGBA2HSV", worker)
+        self.assertIn("yellowMask", worker)
+        self.assertIn("silverMask", worker)
+        self.assertIn("scoreColorMaskAlongQuad", worker)
+        self.assertIn('label: "Yellow/silver border"', worker)
+        self.assertIn("bestBorderColorEvidence", worker)
+        self.assertIn("borderColorEvidence:", worker)
+        self.assertIn("borderColorEdges", worker)
+        original_steps = worker.split("const detectionSteps = [", 1)[1].split(
+            "].filter", 1
+        )[0]
+        self.assertIn('label: "Canny"', original_steps)
+        self.assertIn('label: "Sobel"', original_steps)
+        self.assertIn('label: "Combined"', original_steps)
+        self.assertNotIn("Yellow/silver border", original_steps)
+        self.assertIn("const colorBorderStep", worker)
+        self.assertIn("hasPreviousDetection", worker)
         self.assertLess(
             template.index("card_dimensions.js"),
             template.index("crop_cards.js"),

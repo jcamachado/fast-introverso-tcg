@@ -164,12 +164,65 @@ self.onmessage = async function (event) {
         const sobelY = new cv.Mat();
         const sobelEdges = new cv.Mat();
         const sobelMask = new cv.Mat();
+        const hsv = new cv.Mat();
+        const yellowMask = new cv.Mat();
+        const silverMask = new cv.Mat();
+        const borderColorMask = new cv.Mat();
+        const borderColorEdges = new cv.Mat();
         const edges = new cv.Mat();
         const edgesWide = new cv.Mat();
         const combinedImage = new cv.Mat();
         const combinedEdges = new cv.Mat();
         const combinedEdgesWide = new cv.Mat();
         cv.cvtColor(resized, gray, cv.COLOR_RGBA2GRAY);
+        let colorBorderDetectionReady = false;
+        let borderColorCloseKernel = null;
+        let borderColorEdgeKernel = null;
+        try {
+            cv.cvtColor(resized, hsv, cv.COLOR_RGBA2HSV);
+            cv.inRange(
+                hsv,
+                new cv.Scalar(14, 58, 75, 0),
+                new cv.Scalar(42, 255, 255, 255),
+                yellowMask
+            );
+            cv.inRange(
+                hsv,
+                new cv.Scalar(0, 0, 105, 0),
+                new cv.Scalar(180, 54, 242, 255),
+                silverMask
+            );
+            cv.bitwise_or(yellowMask, silverMask, borderColorMask);
+            borderColorCloseKernel = cv.getStructuringElement(
+                cv.MORPH_RECT,
+                new cv.Size(5, 5)
+            );
+            cv.morphologyEx(
+                borderColorMask,
+                borderColorMask,
+                cv.MORPH_CLOSE,
+                borderColorCloseKernel
+            );
+            borderColorEdgeKernel = cv.getStructuringElement(
+                cv.MORPH_RECT,
+                new cv.Size(3, 3)
+            );
+            cv.morphologyEx(
+                borderColorMask,
+                borderColorEdges,
+                cv.MORPH_GRADIENT,
+                borderColorEdgeKernel
+            );
+            colorBorderDetectionReady = true;
+        } catch (error) {
+            // This branch is optional: color preprocessing must never prevent
+            // the established Canny/Sobel detectors from running.
+            console.warn("Color border detection is unavailable for this image.", error);
+        } finally {
+            if (borderColorCloseKernel) borderColorCloseKernel.delete();
+            if (borderColorEdgeKernel) borderColorEdgeKernel.delete();
+        }
+
         // Smooth a working copy before Sobel so texture noise is less dominant.
         cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0, 0, cv.BORDER_DEFAULT);
         cv.Sobel(
@@ -239,7 +292,96 @@ self.onmessage = async function (event) {
         const maxScreenRotationDegrees =
             cardDimensions.maxScreenRotationDegrees;
 
-        function findCandidateQuads(edgeMask) {
+        function scoreColorMaskAlongQuad(colorMask, quad) {
+            const center = quad.reduce((sum, point) => ({
+                x: sum.x + point.x / quad.length,
+                y: sum.y + point.y / quad.length
+            }), { x: 0, y: 0 });
+            const samplesPerSide = 36;
+            const inwardOffsets = [0.008, 0.016, 0.028, 0.042];
+            const sideScores = [];
+
+            for (let sideIndex = 0; sideIndex < quad.length; sideIndex += 1) {
+                const start = quad[sideIndex];
+                const end = quad[(sideIndex + 1) % quad.length];
+                let hits = 0;
+                let longestRun = 0;
+                let currentRun = 0;
+
+                for (let sampleIndex = 1; sampleIndex < samplesPerSide; sampleIndex += 1) {
+                    const along = sampleIndex / samplesPerSide;
+                    const edgeX = start.x + (end.x - start.x) * along;
+                    const edgeY = start.y + (end.y - start.y) * along;
+                    const hasBorderColor = inwardOffsets.some((offset) => {
+                        const sampleX = Math.max(
+                            0,
+                            Math.min(
+                                colorMask.cols - 1,
+                                Math.round(edgeX + (center.x - edgeX) * offset)
+                            )
+                        );
+                        const sampleY = Math.max(
+                            0,
+                            Math.min(
+                                colorMask.rows - 1,
+                                Math.round(edgeY + (center.y - edgeY) * offset)
+                            )
+                        );
+                        return colorMask.ucharPtr(sampleY, sampleX)[0] > 0;
+                    });
+                    if (hasBorderColor) {
+                        hits += 1;
+                        currentRun += 1;
+                        longestRun = Math.max(longestRun, currentRun);
+                    } else {
+                        currentRun = 0;
+                    }
+                }
+
+                const support = hits / (samplesPerSide - 1);
+                const continuousSupport = longestRun / (samplesPerSide - 1);
+                sideScores.push(
+                    continuousSupport >= 0.12
+                        ? support * 0.55 + continuousSupport * 0.45
+                        : support * 0.2
+                );
+            }
+
+            // Ignore one blocked/occluded side; require sustained color along
+            // the remaining neighboring edges rather than isolated pixels.
+            sideScores.sort((left, right) => right - left);
+            return (sideScores[0] + sideScores[1] + sideScores[2]) / 3;
+        }
+
+        function getBorderColorEvidence(quad) {
+            const emptyEvidence = { yellow: 0, silver: 0, combined: 0 };
+            if (!quad || !colorBorderDetectionReady) return emptyEvidence;
+            try {
+                const resizedQuad = quad.map((point) => ({
+                    x: point.x / scaleX,
+                    y: point.y / scaleY
+                }));
+                const yellow = scoreColorMaskAlongQuad(yellowMask, resizedQuad);
+                const silver = scoreColorMaskAlongQuad(silverMask, resizedQuad);
+                const combined = scoreColorMaskAlongQuad(
+                    borderColorMask,
+                    resizedQuad
+                );
+                return { yellow, silver, combined };
+            } catch (error) {
+                colorBorderDetectionReady = false;
+                console.warn("Unable to score color along the detected border.", error);
+                return emptyEvidence;
+            }
+        }
+
+        function findCandidateQuads(
+            edgeMask,
+            {
+                minimumColorSupport = 0,
+                rankWithColorEvidence = false
+            } = {}
+        ) {
             const contours = new cv.MatVector();
             const hierarchy = new cv.Mat();
             const contourInput = edgeMask.clone();
@@ -253,6 +395,8 @@ self.onmessage = async function (event) {
 
             let bestQuad = null;
             let bestArea = 0;
+            let bestRank = 0;
+            let bestBorderColorEvidence = null;
             const nearbyQuads = [];
             const allQuads = [];
             for (let i = 0; i < contours.size(); i++) {
@@ -296,12 +440,31 @@ self.onmessage = async function (event) {
                             && minDimension >= minOutlineDimensionPx;
 
                         if (validCardOutline) {
-                            if (area > bestArea) {
+                            const borderColorEvidence = getBorderColorEvidence(quad);
+                            const rank = rankWithColorEvidence
+                                ? area * (1 + borderColorEvidence.combined * 0.24)
+                                : area;
+                            if (
+                                borderColorEvidence.combined >= minimumColorSupport
+                                && rank > bestRank
+                            ) {
                                 bestQuad = quad;
                                 bestArea = area;
+                                bestRank = rank;
+                                bestBorderColorEvidence = borderColorEvidence;
                             }
-                            nearbyQuads.push({ quad: quad, area: area });
-                            allQuads.push({ quad: quad, area: area });
+                            if (borderColorEvidence.combined >= minimumColorSupport) {
+                                nearbyQuads.push({
+                                    quad: quad,
+                                    area: area,
+                                    borderColorEvidence: borderColorEvidence
+                                });
+                                allQuads.push({
+                                    quad: quad,
+                                    area: area,
+                                    borderColorEvidence: borderColorEvidence
+                                });
+                            }
                         }
                     }
                     approximation.delete();
@@ -315,6 +478,8 @@ self.onmessage = async function (event) {
             return {
                 bestQuad: bestQuad,
                 bestArea: bestArea,
+                bestRank: bestRank,
+                bestBorderColorEvidence: bestBorderColorEvidence,
                 nearbyQuads: nearbyQuads,
                 allQuads: allQuads
             };
@@ -324,9 +489,20 @@ self.onmessage = async function (event) {
             { label: "Canny", result: findCandidateQuads(edges) },
             { label: "Sobel", result: findCandidateQuads(sobelMask) },
             { label: "Combined", result: findCandidateQuads(combinedEdges) }
-        ];
+        ].filter((step) => step.result.bestQuad);
+        const colorBorderStep = colorBorderDetectionReady
+            ? {
+                label: "Yellow/silver border",
+                result: findCandidateQuads(borderColorEdges, {
+                    minimumColorSupport: 0.16,
+                    rankWithColorEvidence: true
+                })
+            }
+            : {
+                label: "Yellow/silver border",
+                result: { bestQuad: null, bestArea: 0 }
+            };
         let detectionResult = detectionSteps
-            .filter((step) => step.result.bestQuad)
             .sort((left, right) =>
                 right.result.bestArea - left.result.bestArea
             )[0]?.result || { bestQuad: null, bestArea: 0 };
@@ -481,7 +657,8 @@ self.onmessage = async function (event) {
                 guidedResult.bestQuad &&
                 (
                     !detectionResult.bestQuad ||
-                    guidedResult.bestArea > detectionResult.bestArea
+                    (guidedResult.bestRank || guidedResult.bestArea)
+                        > (detectionResult.bestRank || detectionResult.bestArea)
                 )
             ) {
                 detectionResult = guidedResult;
@@ -516,6 +693,10 @@ self.onmessage = async function (event) {
         successfulSteps.sort(
             (left, right) => right.result.bestArea - left.result.bestArea
         );
+        const hasPreviousDetection = successfulSteps.length > 0;
+        if (!hasPreviousDetection && colorBorderStep.result.bestQuad) {
+            successfulSteps.push(colorBorderStep);
+        }
         const bestStep = successfulSteps[0] || null;
         const bestQuad = bestStep ? bestStep.result.bestQuad : null;
         const bestArea = bestStep ? bestStep.result.bestArea : 0;
@@ -526,7 +707,17 @@ self.onmessage = async function (event) {
         const candidates = successfulSteps.map(
             (step) => step.result.bestQuad
         );
-        const candidateLabels = successfulSteps.map((step) => step.label);
+        const candidateLabels = successfulSteps.map((step) => {
+            const evidence = step.result.bestBorderColorEvidence;
+            if (!evidence || evidence.combined < 0.16) return step.label;
+            const colorName = evidence.yellow >= evidence.silver
+                ? "yellow border"
+                : "silver/gray border";
+            if (step.label === "Yellow/silver border") {
+                return `${colorName} · ${Math.round(evidence.combined * 100)}%`;
+            }
+            return `${step.label} · ${colorName} ${Math.round(evidence.combined * 100)}%`;
+        });
         const candidateKeys = new Set(
             candidates.map((quad) => quad.map((point) =>
                 `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
@@ -630,12 +821,39 @@ self.onmessage = async function (event) {
             });
         }
 
+        if (
+            hasPreviousDetection
+            && colorBorderStep.result.bestQuad
+        ) {
+            const colorQuadKey = colorBorderStep.result.bestQuad
+                .map((point) =>
+                    `${Math.round(point.x / 8)}:${Math.round(point.y / 8)}`
+                )
+                .join("|");
+            if (!candidateKeys.has(colorQuadKey)) {
+                const evidence = colorBorderStep.result.bestBorderColorEvidence;
+                const colorName = evidence && evidence.yellow >= evidence.silver
+                    ? "yellow border"
+                    : "silver/gray border";
+                candidates.push(colorBorderStep.result.bestQuad);
+                candidateLabels.push(
+                    `${colorName} · ${Math.round((evidence?.combined || 0) * 100)}%`
+                );
+                candidateKeys.add(colorQuadKey);
+            }
+        }
+
         const previewWidth = resized.cols;
         const previewHeight = resized.rows;
         mat.delete();
         resized.delete();
         gray.delete();
         blurred.delete();
+        hsv.delete();
+        yellowMask.delete();
+        silverMask.delete();
+        borderColorMask.delete();
+        borderColorEdges.delete();
         sobelMask.delete();
         edges.delete();
         edgesWide.delete();
@@ -649,7 +867,8 @@ self.onmessage = async function (event) {
         const response = {
             quad: bestQuad,
             candidates: candidates,
-            candidateLabels: candidateLabels
+            candidateLabels: candidateLabels,
+            borderColorEvidence: bestStep?.result.bestBorderColorEvidence || null
         };
         if (guided) {
             response.previewWidth = previewWidth;

@@ -412,6 +412,7 @@
             autoDetectedQuad: null,
             autoDetectedCandidates: [],
             autoDetectedCandidateLabels: [],
+            borderColorEvidence: null,
             cropMode: null,
             selectedCandidateIndex: 0,
             manualToolsVisible: false,
@@ -1756,6 +1757,7 @@
             activeItem.autoDetectedQuad = null;
             activeItem.autoDetectedCandidates = [];
             activeItem.autoDetectedCandidateLabels = [];
+            activeItem.borderColorEvidence = null;
             activeItem.croppedBlob = null;
             activeItem.suggestedCropBlob = null;
             activeItem.cropConfirmed = false;
@@ -1798,6 +1800,8 @@
                 activeItem.autoDetectedCandidates = [];
                 activeItem.autoDetectedCandidateLabels = [];
                 activeItem.detectedCandidateLabels = [];
+                activeItem.borderColorEvidence =
+                    event.data.borderColorEvidence || null;
                 clearOverlay();
                 confirmButton.disabled = true;
                 adjustCornersButton.textContent = "Manual adjustment";
@@ -1825,6 +1829,8 @@
                     : activeItem.autoDetectedCandidates.map(
                         (_, index) => `Crop ${index + 1}`
                     );
+            activeItem.borderColorEvidence =
+                event.data.borderColorEvidence || null;
             activeItem.detectedCandidateLabels =
                 activeItem.autoDetectedCandidateLabels.slice();
             confirmButton.disabled = false;
@@ -1883,6 +1889,7 @@
         item.guidedSettings = settings;
         item.guidedOpen = true;
         item.guidedMessage = "";
+        item.borderColorEvidence = null;
         guidedDetectionPanel.classList.remove("hidden");
         guidedDetectionOpen = true;
         guidedFeedback.classList.add("hidden");
@@ -1947,8 +1954,10 @@
                     : null,
                 message: quad
                     ? "The outline was detected. Review the overlay and give feedback if needed."
-                    : "No card outline found. Give feedback to adjust the detection settings."
+                    : "No card outline found. Give feedback to adjust the detection settings.",
+                borderColorEvidence: response.borderColorEvidence || null
             };
+            item.borderColorEvidence = response.borderColorEvidence || null;
             item.guidedMessage = item.guidedResult.message;
             item.detectionStatus = quad ? "detected" : "not-detected";
             item.stateText = quad ? "Card outline detected" : "Card outline not detected";

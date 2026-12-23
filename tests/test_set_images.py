@@ -1,4 +1,6 @@
+import json
 import unittest
+from pathlib import Path
 
 from app.set_images import set_image_urls
 
@@ -26,6 +28,25 @@ class SetImageTests(unittest.TestCase):
             None,
         )
         self.assertEqual(set_image_urls(None), {"logo": None, "icon": None})
+
+    def test_30th_celebration_catalog_entry_resolves_both_downloaded_images(self):
+        catalog = json.loads(
+            Path("app/data/sets/en.json").read_text(encoding="utf-8")
+        )
+        self.assertIn(
+            "30th Celebration",
+            {entry["name"] for entry in catalog},
+        )
+        self.assertEqual(
+            set_image_urls("30th Celebration"),
+            {
+                "logo": "/static/template-imgs/set_img/30th%20Celebration.webp",
+                "icon": (
+                    "/static/template-imgs/set_img/"
+                    "30th%20Celebration%20-%20icon.webp"
+                ),
+            },
+        )
 
 
 if __name__ == "__main__":
