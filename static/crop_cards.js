@@ -78,6 +78,8 @@
     const automaticDetectionQueue = [];
     let automaticDetectionRunning = false;
     let automaticDetectionWorker = null;
+    let cropNameOcrWorkerPromise = null;
+    let cropNameOcrQueue = Promise.resolve();
     let downloadingSelected = false;
     let candidatePreviewRunId = 0;
     let candidatePreviewQueue = Promise.resolve();
@@ -88,6 +90,243 @@
             /\.[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*$/,
             ""
         ) || "Cropped Card";
+    }
+
+    function normalizeOcrText(text) {
+        return String(text || "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .toLocaleLowerCase()
+            .replace(/[^a-z0-9]+/g, " ")
+            .trim();
+    }
+
+    function ocrLinesByHorizontalPosition(data, imageWidth) {
+        const lines = Array.isArray(data?.lines) ? data.lines : [];
+        if (!lines.length) {
+            return String(data?.text || "")
+                .split(/\r?\n/)
+                .map((text) => ({
+                    leftText: text.trim(),
+                    rightText: "",
+                    text: text.trim()
+                }))
+                .filter((line) => line.text);
+        }
+
+        return lines.map((line) => {
+            const words = Array.isArray(line.words) ? line.words : [];
+            if (!words.length) {
+                const text = line.text || "";
+                const hitPointIndex = text.search(/\b(?:HP|PS|PV)\s*\d{1,3}\b/i);
+                if (hitPointIndex > 0) {
+                    return {
+                        leftText: text.slice(0, hitPointIndex).trim(),
+                        rightText: text.slice(hitPointIndex).trim(),
+                        text
+                    };
+                }
+                const centerX = line.bbox
+                    ? (line.bbox.x0 + line.bbox.x1) / 2
+                    : 0;
+                return {
+                    leftText: centerX <= imageWidth * 0.66 ? text : "",
+                    rightText: centerX > imageWidth * 0.66 ? text : "",
+                    text
+                };
+            }
+
+            const leftWords = [];
+            const rightWords = [];
+            for (const word of words) {
+                const wordText = String(word.text || "").trim();
+                if (!wordText) continue;
+                const centerX = word.bbox
+                    ? (word.bbox.x0 + word.bbox.x1) / 2
+                    : 0;
+                (centerX <= imageWidth * 0.66 ? leftWords : rightWords)
+                    .push(wordText);
+            }
+            return {
+                leftText: leftWords.join(" "),
+                rightText: rightWords.join(" "),
+                text: line.text || [...leftWords, ...rightWords].join(" ")
+            };
+        }).filter((line) => line.text || line.leftText || line.rightText);
+    }
+
+    function isTrainerHeaderLine(text) {
+        const normalized = normalizeOcrText(text);
+        if (!normalized) return false;
+        const headerTerms = new Set([
+            "trainer", "treinador", "treinadora", "entrenador", "entrenadora",
+            "dresseur", "dresseuse", "item", "stadium", "tool", "fossil",
+            "supporter", "apoiador", "apoiadora", "ferramenta", "estadio",
+            "outil", "objet", "stade", "stadion", "werkzeug", "unterstutzer",
+            "ace", "spec"
+        ]);
+        const words = normalized.split(" ").filter(Boolean);
+        return words.some((word) => headerTerms.has(word))
+            && words.every((word) => (
+                headerTerms.has(word)
+                || /^\d+$/.test(word)
+            ));
+    }
+
+    function cardNameSuggestionFromOcr(data, imageWidth) {
+        const lines = ocrLinesByHorizontalPosition(data, imageWidth);
+        const leftLines = lines
+            .map((line) => line.leftText.trim())
+            .filter(Boolean);
+        const leftText = leftLines.slice(0, 4).join(" ");
+        const rightText = lines
+            .map((line) => line.rightText)
+            .filter(Boolean)
+            .join(" ");
+        const normalizedLeft = normalizeOcrText(leftText);
+        const normalizedRight = normalizeOcrText(rightText);
+        const trainerTerms = /\b(trainer|treinador|treinadora|entrenador|entrenadora|dresseur|dresseuse|item|stadium|tool|fossil|supporter|apoiador|apoiadora|ferramenta|estadio|outil|objet|stade|stadion|werkzeug|unterstutzer)\b/;
+        const energyTerms = /\b(energy|energies|energia|energie|energies)\b/;
+        const isTrainer = trainerTerms.test(normalizedLeft);
+        const isEnergy = !isTrainer && energyTerms.test(normalizedLeft);
+        const hasHitPoints = /\b(hp|ps|pv)\s*\d{1,3}\b/.test(normalizedRight);
+
+        const candidateLines = isEnergy
+            ? leftLines.filter((line) => energyTerms.test(normalizeOcrText(line)))
+            : leftLines.filter((line) => !isTrainerHeaderLine(line));
+        let name = "";
+        for (const rawLine of candidateLines.slice(0, 4)) {
+            let line = rawLine
+                .replace(/\b(?:HP|PS|PV)\s*:?\s*\d{1,3}\b.*$/i, "")
+                .replace(/\s+\d{1,3}\s*(?:HP|PS|PV)\b.*$/i, "")
+                .replace(/^[\s|:;,.!?]+|[\s|:;,.!?]+$/g, "")
+                .replace(/\s+/g, " ")
+                .trim();
+            if (isTrainer) {
+                const trainerPrefix =
+                    /^(?:trainer|treinador|treinadora|entrenador|entrenadora|dresseur|dresseuse)(?:\s*[:\-]\s*|\s+)/i;
+                if (trainerPrefix.test(line)) {
+                    line = line
+                        .replace(trainerPrefix, "")
+                        .replace(
+                            /^(?:item|stadium|tool|fossil|supporter|apoiador|apoiadora|ferramenta|estadio|outil|objet|stade|stadion)(?:\s*[:\-]\s*|\s+)/i,
+                            ""
+                        );
+                } else {
+                    line = line.replace(
+                        /^(?:item|stadium|tool|fossil|supporter|apoiador|apoiadora|ferramenta|estadio|outil|objet|stade|stadion)\s*[:\-]\s*/i,
+                        ""
+                    );
+                }
+            }
+            if (/^(?:pok[eé]mon|basic|stage\s*[1-3])$/i.test(line)) continue;
+            const letterCount = (line.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) || []).length;
+            if (letterCount >= 2) {
+                name = line.slice(0, 100);
+                break;
+            }
+        }
+
+        let cardType = null;
+        if (isTrainer) cardType = "trainer";
+        else if (isEnergy) cardType = "energy";
+        else if (hasHitPoints && name) cardType = "pokemon";
+        return { name, cardType };
+    }
+
+    function cropTopNameBand(blob) {
+        return createImageBitmap(blob).then((bitmap) => {
+            const sourceHeight = Math.max(1, Math.ceil(bitmap.height * 0.15));
+            const scale = Math.min(1.5, 1800 / bitmap.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+            canvas.height = Math.max(1, Math.round(sourceHeight * scale));
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            if (!context) {
+                bitmap.close();
+                throw new Error("Unable to prepare the card-name OCR crop.");
+            }
+            context.drawImage(
+                bitmap,
+                0,
+                0,
+                bitmap.width,
+                sourceHeight,
+                0,
+                0,
+                canvas.width,
+                canvas.height
+            );
+            bitmap.close();
+            return canvas;
+        });
+    }
+
+    function getCropNameOcrWorker() {
+        if (!window.Tesseract) {
+            return Promise.reject(new Error("Card text recognition is unavailable."));
+        }
+        if (!cropNameOcrWorkerPromise) {
+            cropNameOcrWorkerPromise = window.Tesseract
+                .createWorker("eng")
+                .catch((error) => {
+                    cropNameOcrWorkerPromise = null;
+                    throw error;
+                });
+        }
+        return cropNameOcrWorkerPromise;
+    }
+
+    function suggestCardNameFromCrop(item, cropBlob) {
+        if (cropTargetCardId || !cropBlob) return;
+        const requestId = (item.nameOcrRequestId || 0) + 1;
+        item.nameOcrRequestId = requestId;
+        item.nameOcrStatus = "Reading card name from the top of the card…";
+        item.elements.nameSuggestionStatus.textContent = item.nameOcrStatus;
+
+        const operation = cropNameOcrQueue.then(async () => {
+            const worker = await getCropNameOcrWorker();
+            const topBand = await cropTopNameBand(cropBlob);
+            try {
+                const result = await worker.recognize(topBand);
+                return cardNameSuggestionFromOcr(result?.data, topBand.width);
+            } finally {
+                topBand.width = 0;
+                topBand.height = 0;
+            }
+        });
+        cropNameOcrQueue = operation.then(
+            () => undefined,
+            () => undefined
+        );
+        operation.then((suggestion) => {
+            if (item.nameOcrRequestId !== requestId) return;
+            if (suggestion.cardType && !item.cardTypeManuallyEdited) {
+                item.elements.cardType.value = suggestion.cardType;
+                item.cardType = suggestion.cardType;
+            }
+            if (suggestion.name && !item.cardNameManuallyEdited) {
+                item.elements.cardName.value = suggestion.name;
+                item.cardNameOcrSuggested = true;
+                const typeName = suggestion.cardType
+                    ? `${suggestion.cardType[0].toUpperCase()}${suggestion.cardType.slice(1)} card; `
+                    : "";
+                item.nameOcrStatus = `${typeName}name suggested from the card.`;
+            } else if (suggestion.name) {
+                item.nameOcrStatus = "Name read; keeping your edit.";
+            } else if (suggestion.cardType) {
+                item.nameOcrStatus =
+                    `${suggestion.cardType[0].toUpperCase()}${suggestion.cardType.slice(1)} card detected. Enter its name.`;
+            } else {
+                item.nameOcrStatus = "Could not read the name. You can enter it here.";
+            }
+            item.elements.nameSuggestionStatus.textContent = item.nameOcrStatus;
+        }).catch((error) => {
+            if (item.nameOcrRequestId !== requestId) return;
+            console.warn("Unable to read the card name from its crop.", error);
+            item.nameOcrStatus = "Could not read the name. You can enter it here.";
+            item.elements.nameSuggestionStatus.textContent = item.nameOcrStatus;
+        });
     }
 
     function setBatchStatus(message, type = "info") {
@@ -297,6 +536,9 @@
 
         elements.name.textContent = item.file.name;
         elements.name.title = item.file.name;
+        if (elements.nameSuggestionStatus) {
+            elements.nameSuggestionStatus.textContent = item.nameOcrStatus || "";
+        }
         elements.checkbox.checked = item.selected;
         elements.checkbox.setAttribute(
             "aria-label",
@@ -378,6 +620,15 @@
     function rejectCropSuggestion(item) {
         if (!item.suggestedCropBlob) return;
 
+        item.nameOcrRequestId += 1;
+        if (item.cardNameOcrSuggested && !item.cardNameManuallyEdited) {
+            item.elements.cardName.value = imageBaseName(item);
+            item.cardNameOcrSuggested = false;
+        }
+        item.nameOcrStatus = "";
+        if (item.elements.nameSuggestionStatus) {
+            item.elements.nameSuggestionStatus.textContent = "";
+        }
         item.suggestedCropBlob = null;
         item.croppedBlob = null;
         item.cropConfirmed = false;
@@ -399,6 +650,11 @@
             sourceUrl: URL.createObjectURL(file),
             selected: true,
             cardType: "pokemon",
+            cardTypeManuallyEdited: false,
+            cardNameManuallyEdited: false,
+            cardNameOcrSuggested: false,
+            nameOcrRequestId: 0,
+            nameOcrStatus: "",
             element: element,
             elements: elements,
             stateText: "Scanning",
@@ -442,7 +698,16 @@
         });
         elements.cardType?.addEventListener("change", function () {
             item.cardType = elements.cardType.value || "pokemon";
+            item.cardTypeManuallyEdited = true;
         });
+        if (elements.cardName) {
+            elements.cardName.value = imageBaseName(item);
+            elements.cardName.addEventListener("input", function () {
+                item.cardNameManuallyEdited = true;
+                item.nameOcrStatus = "";
+                elements.nameSuggestionStatus.textContent = "";
+            });
+        }
         elements.crop.addEventListener("click", function () {
             if (item.cropMode === "manual") {
                 cancelItemCrop(item);
@@ -588,6 +853,7 @@
                         item.suggestedCropBlob = blob;
                         item.cropConfirmed = false;
                         item.stateText = "Crop suggestion ready";
+                        suggestCardNameFromCrop(item, blob);
                     })
                     .catch((error) => {
                         console.error(error);
@@ -711,6 +977,14 @@
                 ? `${imageBaseName(item)}.jpg`
                 : item.file.name;
             formData.append("names", imageBaseName(item));
+            const shouldOverrideFilenameName =
+                item.cardNameManuallyEdited || item.cardNameOcrSuggested;
+            formData.append(
+                "card_names",
+                shouldOverrideFilenameName
+                    ? (item.elements.cardName?.value || "").trim()
+                    : ""
+            );
             formData.append(
                 "card_types",
                 item.elements.cardType?.value || item.cardType || "pokemon"
@@ -2288,6 +2562,7 @@
                     activeItem.suggestedCropBlob = null;
                     activeItem.cropConfirmed = true;
                     activeItem.stateText = "Crop ready";
+                    suggestCardNameFromCrop(activeItem, blob);
                     showStatus("Crop ready.", "success");
                     closeActiveEditor();
                 }, "image/jpeg", 0.92);
@@ -2440,3 +2715,10 @@
                 setBatchStatus(error.message, "danger");
             });
     }
+
+    window.addEventListener("pagehide", () => {
+        if (!cropNameOcrWorkerPromise) return;
+        cropNameOcrWorkerPromise
+            .then((worker) => worker.terminate())
+            .catch(() => {});
+    });

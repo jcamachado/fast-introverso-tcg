@@ -133,6 +133,19 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
             main.parse_bulk_card_types(["rocket", "pokemon"], 2)
         self.assertEqual(error.exception.status_code, 422)
 
+    def test_bulk_card_name_overrides_are_optional_and_validated(self):
+        self.assertEqual(main.parse_bulk_card_names(None, 2), [None, None])
+        self.assertEqual(
+            main.parse_bulk_card_names(["", "Professor's Research"], 2),
+            [None, "Professor's Research"],
+        )
+        with self.assertRaises(HTTPException) as count_error:
+            main.parse_bulk_card_names(["Pikachu"], 2)
+        self.assertEqual(count_error.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as length_error:
+            main.parse_bulk_card_names(["x" * 101], 1)
+        self.assertEqual(length_error.exception.status_code, 422)
+
     @staticmethod
     def _bulk_picture(filename: str, content_type: str, payload: bytes) -> UploadFile:
         return UploadFile(
@@ -224,6 +237,7 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
                     result = await main.save_cropped_cards(
                         names=["Fire Energy", "Pikachu"],
                         pictures=pictures,
+                        card_names=["Double Colorless Energy", "Pikachu ex"],
                         card_types=["energy", "pokemon"],
                         group_id=None,
                         db=db,
@@ -235,9 +249,13 @@ class CardTypeTests(unittest.IsolatedAsyncioTestCase):
         created = db.add_all.call_args.args[0]
         self.assertEqual([type(card) for card in created], [EnergyCard, PokemonCard])
         self.assertEqual([card.card_type for card in created], ["energy", "pokemon"])
+        self.assertEqual(
+            [card.name for card in created],
+            ["Double Colorless Energy", "Pikachu ex"],
+        )
         self.assertEqual(created[0].pokemons_in_art, [])
         pokemon_for_name.assert_awaited_once()
-        self.assertEqual(pokemon_for_name.await_args.args[1], "Pikachu")
+        self.assertEqual(pokemon_for_name.await_args.args[1], "Pikachu ex")
         self.assertEqual(
             [card["card_type"] for card in result["cards"]],
             ["energy", "pokemon"],

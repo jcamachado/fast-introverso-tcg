@@ -326,6 +326,24 @@
                         </span>
                     </div>
                 </div>
+                {% if not crop_card %}
+                <label class="form-label small mb-1 d-block mt-2">
+                    Card name
+                    <input
+                        data-role="cardName"
+                        class="form-control form-control-sm mt-1"
+                        type="text"
+                        maxlength="100"
+                        autocomplete="off"
+                        required
+                    >
+                    <span
+                        data-role="nameSuggestionStatus"
+                        class="form-text"
+                        aria-live="polite"
+                    ></span>
+                </label>
+                {% endif %}
                 <label class="form-label small mb-1 d-block mt-2">
                     Card type
                     <select
@@ -545,5 +563,8 @@
 
 {% block extra_js %}
 <script src="/static/card_dimensions.js"></script>
-<script src="/static/crop_cards.js?v=3"></script>
+{% if not crop_card %}
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+{% endif %}
+<script src="/static/crop_cards.js?v=5"></script>
 {% endblock %}

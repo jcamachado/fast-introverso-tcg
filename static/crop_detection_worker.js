@@ -55,6 +55,50 @@ function expandQuad(points, factor) {
     }));
 }
 
+function expandQuadOutwards(points, padding, imageWidth, imageHeight) {
+    const signedArea = points.reduce((area, point, index) => {
+        const next = points[(index + 1) % points.length];
+        return area + point.x * next.y - next.x * point.y;
+    }, 0);
+    const orientation = signedArea >= 0 ? 1 : -1;
+
+    function outwardNormal(start, end) {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy) || 1;
+        return orientation > 0
+            ? { x: dy / length, y: -dx / length }
+            : { x: -dy / length, y: dx / length };
+    }
+
+    return points.map((point, index) => {
+        const previous = points[(index + points.length - 1) % points.length];
+        const next = points[(index + 1) % points.length];
+        const previousNormal = outwardNormal(previous, point);
+        const nextNormal = outwardNormal(point, next);
+        const normalDot = previousNormal.x * nextNormal.x
+            + previousNormal.y * nextNormal.y;
+        const denominator = Math.max(0.15, 1 + normalDot);
+        let offsetX = padding
+            * (previousNormal.x + nextNormal.x)
+            / denominator;
+        let offsetY = padding
+            * (previousNormal.y + nextNormal.y)
+            / denominator;
+        const offsetLength = Math.hypot(offsetX, offsetY);
+        const maximumCornerOffset = padding * 3;
+        if (offsetLength > maximumCornerOffset) {
+            const scale = maximumCornerOffset / offsetLength;
+            offsetX *= scale;
+            offsetY *= scale;
+        }
+        return {
+            x: Math.max(0, Math.min(imageWidth - 1, point.x + offsetX)),
+            y: Math.max(0, Math.min(imageHeight - 1, point.y + offsetY))
+        };
+    });
+}
+
 self.onmessage = async function (event) {
     try {
         if (!cvReady) {
@@ -93,13 +137,19 @@ self.onmessage = async function (event) {
                 });
                 return;
             }
+            const cropPoints = expandQuadOutwards(
+                points,
+                2,
+                mat.cols,
+                mat.rows
+            );
             const outputWidth = cardDimensions.cropOutputWidthPx;
             const outputHeight = cardDimensions.cropOutputHeightPx;
             const sourcePoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
-                points[0].x, points[0].y,
-                points[1].x, points[1].y,
-                points[2].x, points[2].y,
-                points[3].x, points[3].y
+                cropPoints[0].x, cropPoints[0].y,
+                cropPoints[1].x, cropPoints[1].y,
+                cropPoints[2].x, cropPoints[2].y,
+                cropPoints[3].x, cropPoints[3].y
             ]);
             const destinationPoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
                 0, 0,

@@ -47,6 +47,28 @@ class CardCropWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("item.cardType = elements.cardType.value", script)
         self.assertIn('"card_types"', script)
 
+    def test_bulk_crop_items_offer_editable_ocr_suggested_card_names(self):
+        script = Path("static/crop_cards.js").read_text(encoding="utf-8")
+        template = Path("app/templates/crop_cards.html").read_text(encoding="utf-8")
+
+        self.assertIn('data-role="cardName"', template)
+        self.assertIn('data-role="nameSuggestionStatus"', template)
+        self.assertIn("{% if not crop_card %}", template)
+        self.assertIn("tesseract.js@5.1.1", template)
+        self.assertIn("function cropTopNameBand(blob)", script)
+        self.assertIn("bitmap.height * 0.15", script)
+        self.assertIn("function cardNameSuggestionFromOcr(data, imageWidth)", script)
+        self.assertIn("line.leftText", script)
+        self.assertIn("line.rightText", script)
+        self.assertIn("const trainerTerms", script)
+        self.assertIn("const energyTerms", script)
+        self.assertIn("const hasHitPoints", script)
+        self.assertIn("worker.recognize(topBand)", script)
+        self.assertIn("item.cardNameManuallyEdited", script)
+        self.assertIn("item.cardTypeManuallyEdited", script)
+        self.assertIn('"card_names"', script)
+        self.assertIn(".createWorker(\"eng\")", script)
+
 
 if __name__ == "__main__":
     unittest.main()

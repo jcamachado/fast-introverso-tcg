@@ -682,6 +682,32 @@ def parse_bulk_card_types(
     ]
 
 
+def parse_bulk_card_names(
+    values: Optional[List[str]],
+    count: int,
+) -> List[Optional[str]]:
+    if not isinstance(values, (list, tuple)):
+        return [None] * count
+    if len(values) != count:
+        raise HTTPException(
+            status_code=422,
+            detail="Each image must have a matching card name.",
+        )
+    names = []
+    for value in values:
+        normalized = value.strip() if isinstance(value, str) else ""
+        if not normalized:
+            names.append(None)
+            continue
+        if len(normalized) > 100:
+            raise HTTPException(
+                status_code=422,
+                detail="Card names must be 100 characters or fewer.",
+            )
+        names.append(normalized)
+    return names
+
+
 async def get_or_create_card_set(
     db: AsyncSession,
     *,
@@ -1547,11 +1573,13 @@ async def read_crop_image_uploads(
 async def save_cropped_cards(
     names: List[str] = Form(...),
     pictures: List[UploadFile] = File(...),
+    card_names: Optional[List[str]] = Form(None),
     card_types: Optional[List[str]] = Form(None),
     group_id: Optional[str] = Form(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
+    selected_card_names = parse_bulk_card_names(card_names, len(pictures))
     selected_card_types = parse_bulk_card_types(card_types, len(pictures))
     group = await get_owned_card_group(db, current_user.id, group_id)
     uploads = await read_crop_image_uploads(names, pictures)
@@ -1560,11 +1588,22 @@ async def save_cropped_cards(
     os.makedirs("static/uploads", exist_ok=True)
 
     try:
-        for (name, content, extension), raw_name, selected_card_type in zip(
-            uploads, names, selected_card_types
+        for (
+            (name, content, extension),
+            raw_name,
+            card_name_override,
+            selected_card_type,
+        ) in zip(
+            uploads,
+            names,
+            selected_card_names,
+            selected_card_types,
         ):
             metadata = parse_card_filename(raw_name)
-            card_name = metadata.name if metadata is not None else name
+            card_name = (
+                card_name_override
+                or (metadata.name if metadata is not None else name)
+            )
             try:
                 color_value = await run_in_threadpool(
                     calculate_color_value, content
