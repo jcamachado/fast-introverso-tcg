@@ -21,6 +21,14 @@
         mainImage.src = selected.src;
         mainImage.alt = `${browser.dataset.cardImageAlt || "Card"} — ${imageLabel(selected, index)}`;
         browser.dataset.cardImageIndex = String(index);
+        const cropLink = browser.closest(".card-editor-media")
+            ?.querySelector("[data-card-crop-link]");
+        if (cropLink && selected.path) {
+            const cropUrl = new URL(cropLink.href, window.location.href);
+            cropUrl.searchParams.set("image_path", selected.path);
+            cropUrl.searchParams.set("image_slot", selected.slot);
+            cropLink.href = `${cropUrl.pathname}${cropUrl.search}${cropUrl.hash}`;
+        }
         if (state.counter) {
             state.counter.textContent = `${index + 1} / ${items.length} · ${imageLabel(selected, index)}`;
         }

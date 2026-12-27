@@ -132,6 +132,10 @@ class CardGalleryTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(images[0]["src"], "/static/uploads/front.jpg")
+        self.assertEqual(
+            [image["slot"] for image in images],
+            ["front", "back", "gallery:0", "gallery:1"],
+        )
 
     def test_existing_card_image_views_use_shared_browse_controls(self):
         browser_script = Path("static/card_image_browser.js").read_text(

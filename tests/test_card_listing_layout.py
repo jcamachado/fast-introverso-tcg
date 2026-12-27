@@ -183,6 +183,22 @@ class CardListingLayoutTests(unittest.TestCase):
             script,
         )
 
+    def test_name_search_is_available_and_combines_with_existing_filters(self):
+        rendered = render_listing([make_card()])
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+
+        self.assertIn('id="cardNameSearch"', rendered)
+        self.assertIn("Search cards by name", rendered)
+        self.assertIn(
+            'cardNameSearch.addEventListener("input", applyCardTypeFilter)',
+            script,
+        )
+        self.assertIn(
+            "searchableName.includes(nameQuery)",
+            script,
+        )
+        self.assertIn("|| !matchesName", script)
+
     def test_hide_zero_quantity_filter_is_available(self):
         rendered = render_listing([
             make_card(quantity=0),
@@ -486,7 +502,7 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('decoding="async"', images[0])
         self.assertIn('loading="lazy"', images[4])
         self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js?v=17" defer></script>', rendered)
+        self.assertIn('<script src="/static/cards.js?v=18" defer></script>', rendered)
         self.assertIn('<script src="/static/card-inline-edit.js?v=3" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)

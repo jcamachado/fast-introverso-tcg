@@ -55,57 +55,36 @@
             </div>
             <div class="form-group card-editor-media">
                 {% set front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
-                <label class="form-label" for="picture">Card front image</label>
-                {% if card_image_items %}
-                    <div
-                        class="card-image-browser card-editor-image-browser"
-                        data-card-image-browser
-                        data-card-images="{{ card_image_items|tojson|forceescape }}"
-                        data-card-image-alt="{{ card.display_name or card.name }}"
-                        aria-label="Images for {{ card.display_name or card.name }}"
-                    >
-                        <img
-                            src="{{ card_image_items[0].src }}"
-                            class="card-editor-image card-image-browser-main"
-                            alt="{{ card.display_name or card.name }} — {{ card_image_items[0].label }}"
-                            data-card-image-preview
-                            data-card-image
-                            tabindex="0"
-                            role="button"
-                            title="Click to enlarge"
-                            aria-label="Enlarge current card image"
-                        >
-                    </div>
-                    <p class="form-text">Browse the front, back, and extra images. Upload a new front image to replace it.</p>
-                {% elif front_image %}
+                {% set back_image = card.back_img if card.back_img is defined and card.back_img else '' %}
+                {% set image_items = card_image_items|default([], true) %}
+                {% set front_item = image_items|selectattr('slot', 'equalto', 'front')|first %}
+                {% set back_item = image_items|selectattr('slot', 'equalto', 'back')|first %}
+                {% set gallery_items = image_items|selectattr('kind', 'equalto', 'gallery')|list %}
+                <section class="card-editor-image-field mb-3" aria-labelledby="frontImageTitle">
+                    <h2 id="frontImageTitle" class="h6">Card front</h2>
+                    {% if front_item %}
                     <img
-                        src="/static/{{ front_image }}"
+                        src="{{ front_item.src }}"
                         class="card-editor-image"
-                        alt="Current card image"
+                        alt="{{ card.display_name or card.name }} — Front"
                         data-card-image-preview
                         tabindex="0"
                         role="button"
                         title="Click to enlarge"
-                        aria-label="Enlarge current card image"
+                        aria-label="Enlarge card front image"
                     >
-                    <p class="form-text">Upload a new image to replace it.</p>
-                {% else %}
-                    <p class="form-text">No image yet.</p>
-                {% endif %}
-                <div class="card-editor-media-actions">
-                    {% if front_image %}
                     <a
-                        href="/cards/crop_card?card_id={{ card.id }}"
-                        class="btn btn-sm btn-outline-primary"
+                        href="/cards/crop_card?card_id={{ card.id }}&amp;image_path={{ front_item.path|urlencode }}&amp;image_slot=front"
+                        class="btn btn-sm btn-outline-primary my-2"
                     >
-                        <i class="bi bi-crop me-1"></i>
-                        Crop Image
+                        <i class="bi bi-crop me-1"></i>Crop front
                     </a>
+                    {% else %}
+                    <p class="text-muted small mb-2">No front image yet.</p>
                     {% endif %}
                     <div class="input-group input-group-sm card-editor-front-upload">
                         <label class="btn btn-outline-primary mb-0" for="picture">
-                            <i class="bi bi-upload me-1"></i>
-                            Upload Card Front
+                            <i class="bi bi-upload me-1"></i>Upload front image
                         </label>
                         <input
                             id="pictureFileName"
@@ -114,7 +93,7 @@
                             value="{{ front_image.split('/')[-1] if front_image else '' }}"
                             placeholder="No file selected"
                             readonly
-                            aria-label="Card front image name"
+                            aria-label="Card front image file"
                             data-card-image-upload-name
                         >
                         <input
@@ -126,18 +105,28 @@
                             data-card-image-upload
                         >
                     </div>
-                </div>
-                {% set back_image = card.back_img if card.back_img is defined and card.back_img else '' %}
-                <div
-                    class="card-editor-back-upload mt-2"
-                    data-card-back-upload
-                    hidden
-                >
-                    <label class="form-label" for="backPicture">Card back image</label>
+                </section>
+
+                <section class="card-editor-image-field mb-3" aria-labelledby="backImageTitle">
+                    <h2 id="backImageTitle" class="h6">Card back</h2>
+                    {% if back_item %}
+                    <img
+                        src="{{ back_item.src }}"
+                        class="card-editor-image"
+                        alt="{{ card.display_name or card.name }} — Back"
+                    >
+                    <a
+                        href="/cards/crop_card?card_id={{ card.id }}&amp;image_path={{ back_item.path|urlencode }}&amp;image_slot=back"
+                        class="btn btn-sm btn-outline-primary my-2"
+                    >
+                        <i class="bi bi-crop me-1"></i>Crop back
+                    </a>
+                    {% else %}
+                    <p class="text-muted small mb-2">No back image yet.</p>
+                    {% endif %}
                     <div class="input-group input-group-sm card-editor-front-upload">
                         <label class="btn btn-outline-primary mb-0" for="backPicture">
-                            <i class="bi bi-upload me-1"></i>
-                            Upload Card Back
+                            <i class="bi bi-upload me-1"></i>Upload back image
                         </label>
                         <input
                             id="backPictureFileName"
@@ -146,7 +135,7 @@
                             value="{{ back_image.split('/')[-1] if back_image else '' }}"
                             placeholder="No file selected"
                             readonly
-                            aria-label="Card back image name"
+                            aria-label="Card back image file"
                             data-card-image-upload-name
                         >
                         <input
@@ -159,17 +148,58 @@
                             data-card-back-upload-input
                         >
                     </div>
-                </div>
-                <label
-                    id="addCardBackButton"
-                    class="btn btn-sm btn-outline-secondary w-100 mt-2"
-                    for="backPicture"
-                    role="button"
-                    tabindex="0"
-                >
-                    <i class="bi bi-plus-circle me-1"></i>
-                    Add Card Back
-                </label>
+                </section>
+
+                <section class="card-editor-image-field mb-3" aria-labelledby="galleryImagesTitle">
+                    <h2 id="galleryImagesTitle" class="h6">Card gallery</h2>
+                    {% if gallery_items %}
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        {% for image in gallery_items %}
+                        <div class="card-editor-gallery-item">
+                            <img
+                                src="{{ image.src }}"
+                                class="card-editor-gallery-image"
+                                alt="{{ card.display_name or card.name }} — {{ image.label }}"
+                            >
+                            <a
+                                href="/cards/crop_card?card_id={{ card.id }}&amp;image_path={{ image.path|urlencode }}&amp;image_slot={{ image.slot|urlencode }}"
+                                class="btn btn-sm btn-outline-primary mt-1"
+                            >
+                                <i class="bi bi-crop me-1"></i>{{ image.label }}
+                            </a>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted small mb-2">No gallery images yet.</p>
+                    {% endif %}
+                    <div class="input-group input-group-sm card-editor-front-upload">
+                        <label class="btn btn-outline-primary mb-0" for="galleryPictures">
+                            <i class="bi bi-upload me-1"></i>Upload gallery images
+                        </label>
+                        <input
+                            id="galleryPicturesFileNames"
+                            type="text"
+                            class="form-control"
+                            placeholder="Choose up to 3 images"
+                            readonly
+                            aria-label="Gallery image files"
+                            data-card-image-upload-name
+                        >
+                        <input
+                            id="galleryPictures"
+                            type="file"
+                            name="gallery_pictures"
+                            class="visually-hidden"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            data-card-image-upload
+                        >
+                    </div>
+                    <p class="form-text mb-0">
+                        Choose up to 3 images. Uploading replaces the current gallery; leave empty to keep it.
+                    </p>
+                </section>
                 <div class="card-editor-media-checkboxes">
                     <div class="card-editor-checkboxes mb-3" data-card-fields="pokemon">
                         {% set checkbox_fields = [

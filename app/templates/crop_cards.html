@@ -255,9 +255,9 @@
 {% endblock %}
 
 {% block content %}
-{% set crop_front_image = crop_card.front_img if crop_card and crop_card.front_img is defined and crop_card.front_img else (crop_card.picture_path if crop_card and crop_card.picture_path is defined else '') %}
 <input id="cropTargetCardId" type="hidden" value="{{ crop_card.id if crop_card else '' }}">
-<input id="cropTargetImageUrl" type="hidden" value="{{ '/static/' ~ crop_front_image if crop_card else '' }}">
+<input id="cropTargetImageUrl" type="hidden" value="{{ '/static/' ~ crop_image if crop_card else '' }}">
+<input id="cropTargetImageSlot" type="hidden" value="{{ crop_image_slot if crop_card else '' }}">
 <input id="cropTargetName" type="hidden" value="{{ (crop_card.display_name or crop_card.name) if crop_card else '' }}">
 <input id="cropTargetGroupId" type="hidden" value="{{ selected_group.id if selected_group else '' }}">
 
@@ -566,5 +566,5 @@
 {% if not crop_card %}
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 {% endif %}
-<script src="/static/crop_cards.js?v=5"></script>
+<script src="/static/crop_cards.js?v=6"></script>
 {% endblock %}

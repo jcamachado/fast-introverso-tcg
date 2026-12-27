@@ -1210,24 +1210,23 @@ def get_card_image_items(card: Card) -> list[dict[str, str]]:
     back_image = getattr(card, "back_img", None)
     gallery_images = list(getattr(card, "gallery", None) or [])
     candidates = [
-        ("Front", "front", front_image),
-        ("Back", "back", back_image),
+        ("Front", "front", "front", front_image),
+        ("Back", "back", "back", back_image),
         *[
-            (f"Gallery {index}", "gallery", path)
-            for index, path in enumerate(gallery_images, start=1)
+            (f"Gallery {index + 1}", "gallery", f"gallery:{index}", path)
+            for index, path in enumerate(gallery_images)
         ],
     ]
     image_items = []
-    seen_paths = set()
-    for label, kind, path in candidates:
-        if not isinstance(path, str) or not path or path in seen_paths:
+    for label, kind, slot, path in candidates:
+        if not isinstance(path, str) or not path:
             continue
         if _resolve_grid_asset_path(path) is None:
             continue
-        seen_paths.add(path)
         image_items.append({
             "label": label,
             "kind": kind,
+            "slot": slot,
             "path": path,
             "src": f"/static/{path}",
         })
@@ -1538,6 +1537,8 @@ async def get_tcgdex_card(
 async def crop_card_page(
     request: Request,
     card_id: Optional[int] = None,
+    image_path: Optional[str] = None,
+    image_slot: Optional[str] = None,
     group_id: Optional[str] = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
@@ -1554,8 +1555,20 @@ async def crop_card_page(
         crop_card = result.scalar_one_or_none()
         if crop_card is None:
             raise HTTPException(status_code=404, detail="Card not found")
-        if _resolve_grid_asset_path(get_card_front_image(crop_card)) is None:
+        crop_image = image_path or get_card_front_image(crop_card)
+        selected_image = next(
+            (
+                item
+                for item in get_card_image_items(crop_card)
+                if item["path"] == crop_image
+                and (image_slot is None or item["slot"] == image_slot)
+            ),
+            None,
+        )
+        if selected_image is None:
             raise HTTPException(status_code=404, detail="Card image not found")
+        crop_image = selected_image["path"]
+        crop_image_slot = selected_image["slot"]
 
     return templates.TemplateResponse(
         "crop_cards.html",
@@ -1563,6 +1576,8 @@ async def crop_card_page(
             "request": request,
             "user": current_user,
             "crop_card": crop_card,
+            "crop_image": crop_image if crop_card else None,
+            "crop_image_slot": crop_image_slot if crop_card else None,
             "selected_group": selected_group,
         }
     )
@@ -1693,6 +1708,7 @@ async def update_card_image(
     picture: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    image_slot: str = Form("front"),
 ):
     result = await db.execute(
         select(Card).where(
@@ -1710,6 +1726,22 @@ async def update_card_image(
             status_code=415,
             detail="Cropped images must be JPEG files.",
         )
+    selected_image = next(
+        (
+            item
+            for item in get_card_image_items(card)
+            if item["slot"] == image_slot
+        ),
+        None,
+    )
+    if selected_image is None and image_slot == "front":
+        selected_image = {
+            "path": get_card_front_image(card),
+            "slot": "front",
+        }
+    if selected_image is None:
+        raise HTTPException(status_code=404, detail="Card image slot not found")
+
     try:
         color_value = await run_in_threadpool(calculate_color_value, content)
     except ValueError as error:
@@ -1718,7 +1750,7 @@ async def update_card_image(
             detail="The uploaded image could not be decoded safely.",
         ) from error
 
-    old_image_path = _resolve_grid_asset_path(get_card_front_image(card))
+    old_image_path = _resolve_grid_asset_path(selected_image["path"])
     filename = f"{uuid.uuid4().hex}.jpg"
     file_path = os.path.join("static", "uploads", filename)
     os.makedirs(os.path.dirname(file_path), exist_ok=True)
@@ -1726,8 +1758,17 @@ async def update_card_image(
     try:
         with open(file_path, "wb") as image_file:
             image_file.write(content)
-        set_card_front_image(card, f"uploads/{filename}")
-        card.color_value = color_value
+        new_image_path = f"uploads/{filename}"
+        if image_slot == "front":
+            set_card_front_image(card, new_image_path)
+            card.color_value = color_value
+        elif image_slot == "back":
+            card.back_img = new_image_path
+        else:
+            gallery_index = int(image_slot.removeprefix("gallery:"))
+            updated_gallery = list(getattr(card, "gallery", None) or [])
+            updated_gallery[gallery_index] = new_image_path
+            card.gallery = updated_gallery
         card.updated_at = datetime.utcnow()
         await db.commit()
     except Exception:
@@ -1739,7 +1780,10 @@ async def update_card_image(
                 logger.exception("Could not remove incomplete card image %s", file_path)
         raise
 
-    if old_image_path is not None:
+    if (
+        old_image_path is not None
+        and selected_image["path"] not in get_card_image_paths(card)
+    ):
         try:
             old_image_path.unlink()
         except OSError:
@@ -1753,6 +1797,7 @@ async def update_card_image(
         "back_img": getattr(card, "back_img", None),
         "gallery": list(getattr(card, "gallery", None) or []),
         "color_value": card.color_value,
+        "image_slot": image_slot,
     }
 
 @app.post("/api/crops/download")
@@ -2103,6 +2148,7 @@ async def edit_card(
     extra_data: Optional[str] = Form(None),
     picture: UploadFile = File(None),
     back_picture: UploadFile = File(None),
+    gallery_pictures: Optional[List[UploadFile]] = File(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -2238,6 +2284,19 @@ async def edit_card(
         except:
             pass
     
+    gallery_uploads = [
+        upload
+        for upload in (
+            gallery_pictures if isinstance(gallery_pictures, list) else []
+        )
+        if upload and getattr(upload, "filename", None)
+    ]
+    if len(gallery_uploads) > 3:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose up to 3 gallery images.",
+        )
+
     # Handle image upload
     if picture and picture.filename:
         content = await picture.read()
@@ -2294,6 +2353,47 @@ async def edit_card(
         with open(file_path, "wb") as f:
             f.write(content)
         card.back_img = f"uploads/{filename}"
+
+    old_gallery_images = list(getattr(card, "gallery", None) or [])
+    new_gallery_paths = []
+    if gallery_uploads:
+        validated_gallery_uploads = []
+        for upload in gallery_uploads:
+            content = await upload.read()
+            try:
+                extension = card_image_extension(upload.content_type, content)
+            except ValueError as error:
+                raise HTTPException(status_code=415, detail=str(error)) from error
+            try:
+                await run_in_threadpool(calculate_color_value, content)
+            except ValueError as error:
+                raise HTTPException(
+                    status_code=415,
+                    detail="A gallery image could not be decoded safely.",
+                ) from error
+            validated_gallery_uploads.append((content, extension))
+
+        os.makedirs("static/uploads", exist_ok=True)
+        try:
+            for content, extension in validated_gallery_uploads:
+                filename = f"{uuid.uuid4().hex}{extension}"
+                file_path = os.path.join("static", "uploads", filename)
+                with open(file_path, "wb") as image_file:
+                    image_file.write(content)
+                new_gallery_paths.append(f"uploads/{filename}")
+        except Exception:
+            for image_path in new_gallery_paths:
+                absolute_path = _resolve_grid_asset_path(image_path)
+                if absolute_path is not None:
+                    try:
+                        absolute_path.unlink()
+                    except OSError:
+                        logger.exception(
+                            "Could not remove incomplete gallery image %s",
+                            absolute_path,
+                        )
+            raise
+        card.gallery = new_gallery_paths
 
     card.updated_at = datetime.utcnow()
     if target_card_type != current_card_type:
@@ -2376,7 +2476,36 @@ async def edit_card(
         await db.delete(card)
         card = replacement
 
-    await db.commit()
+    try:
+        await db.commit()
+    except Exception:
+        await db.rollback()
+        for image_path in new_gallery_paths:
+            absolute_path = _resolve_grid_asset_path(image_path)
+            if absolute_path is not None:
+                try:
+                    absolute_path.unlink()
+                except OSError:
+                    logger.exception(
+                        "Could not remove failed gallery image upload %s",
+                        absolute_path,
+                    )
+        raise
+
+    if gallery_uploads:
+        retained_images = set(get_card_image_paths(card))
+        for image_path in old_gallery_images:
+            if image_path in retained_images:
+                continue
+            old_path = _resolve_grid_asset_path(image_path)
+            if old_path is not None:
+                try:
+                    old_path.unlink()
+                except OSError:
+                    logger.exception(
+                        "Could not remove replaced gallery image %s",
+                        old_path,
+                    )
 
     accept_header = getattr(request, "headers", {}).get("accept", "").lower()
     if "application/json" in accept_header:

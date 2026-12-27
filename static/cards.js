@@ -39,6 +39,7 @@ const cardTypeFilters = Array.from(
 );
 const priceFilterOperator = document.getElementById("priceFilterOperator");
 const priceFilterValue = document.getElementById("priceFilterValue");
+const cardNameSearch = document.getElementById("cardNameSearch");
 const pokemonRegionFilter = document.getElementById("pokemonRegionFilter");
 const hideZeroQuantityFilter = document.getElementById("hideZeroQuantityFilter");
 
@@ -47,6 +48,7 @@ function saveCardListFilters() {
         sessionStorage.setItem("cardListFilters", JSON.stringify({
             priceOperator: priceFilterOperator.value,
             priceValue: priceFilterValue.value,
+            nameQuery: cardNameSearch.value,
             region: pokemonRegionFilter.value
         }));
     } catch {
@@ -68,6 +70,9 @@ function restoreCardListFilters() {
     }
     if (typeof saved.priceValue === "string") {
         priceFilterValue.value = saved.priceValue;
+    }
+    if (typeof saved.nameQuery === "string") {
+        cardNameSearch.value = saved.nameQuery;
     }
     if (
         typeof saved.region === "string"
@@ -234,6 +239,7 @@ function applyCardTypeFilter() {
     const operator = priceFilterOperator.value;
     const selectedRegion = pokemonRegionFilter.value;
     const hideZeroQuantity = hideZeroQuantityFilter.checked;
+    const nameQuery = cardNameSearch.value.trim().toLocaleLowerCase();
     let visibleCount = 0;
     for (const card of cardGrid.querySelectorAll(".card-item")) {
         const price = Number(card.dataset.cardValue);
@@ -256,9 +262,15 @@ function applyCardTypeFilter() {
                 card.dataset.cardType === "pokemon"
                 && card.dataset.cardRegion === selectedRegion
             );
+        const searchableName = [
+            card.dataset.cardName,
+            card.dataset.cardOriginalName
+        ].filter(Boolean).join(" ").toLocaleLowerCase();
+        const matchesName = !nameQuery || searchableName.includes(nameQuery);
         const hidden = !selectedTypes.has(card.dataset.cardType)
             || !matchesPrice
             || !matchesRegion
+            || !matchesName
             || !matchesQuantity;
         card.hidden = hidden;
         if (hidden) {
@@ -1863,6 +1875,7 @@ cardTypeFilters.forEach((checkbox) => {
 });
 priceFilterOperator.addEventListener("change", applyCardTypeFilter);
 priceFilterValue.addEventListener("input", applyCardTypeFilter);
+cardNameSearch.addEventListener("input", applyCardTypeFilter);
 pokemonRegionFilter.addEventListener("change", applyCardTypeFilter);
 hideZeroQuantityFilter.addEventListener("change", applyCardTypeFilter);
 document.getElementById("cardSortBy")?.form?.addEventListener(

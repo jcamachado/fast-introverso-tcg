@@ -3,6 +3,7 @@
     const imageQueue = document.getElementById("imageQueue");
     const cropTargetCardId = document.getElementById("cropTargetCardId").value;
     const cropTargetImageUrl = document.getElementById("cropTargetImageUrl").value;
+    const cropTargetImageSlot = document.getElementById("cropTargetImageSlot").value;
     const cropTargetName = document.getElementById("cropTargetName").value;
     const cropTargetGroupId = document.getElementById("cropTargetGroupId").value;
     const imageItemTemplate = document.getElementById("imageItemTemplate");
@@ -1105,6 +1106,7 @@
                     saveable[0].croppedBlob,
                     `${imageBaseName(saveable[0])}.jpg`
                 );
+                body.append("image_slot", cropTargetImageSlot);
             }
             const response = await fetch(endpoint, { method, body });
             const result = await response.json();

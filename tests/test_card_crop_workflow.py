@@ -1,12 +1,131 @@
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from app import main
 
 
 class CardCropWorkflowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_single_card_crop_uses_requested_card_image(self):
+        card = SimpleNamespace(
+            id=12,
+            owner_id="owner-uuid",
+            name="Charizard",
+            display_name="Charizard ex",
+            front_img="uploads/front.jpg",
+            picture_path="uploads/front.jpg",
+            back_img="uploads/back.jpg",
+            gallery=[],
+        )
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalar_one_or_none=MagicMock(return_value=card)
+                )
+            )
+        )
+        template_response = MagicMock()
+
+        with (
+            patch.object(
+                main,
+                "get_owned_card_group",
+                new=AsyncMock(return_value=None),
+            ),
+            patch.object(
+                main,
+                "_resolve_grid_asset_path",
+                side_effect=lambda path: Path("/static") / path if path else None,
+            ),
+            patch.object(main.templates, "TemplateResponse", template_response),
+        ):
+            await main.crop_card_page(
+                request=object(),
+                card_id=12,
+                image_path="uploads/back.jpg",
+                image_slot="back",
+                db=db,
+                current_user=SimpleNamespace(id="owner-uuid"),
+            )
+
+        self.assertEqual(
+            template_response.call_args.args[1]["crop_image"],
+            "uploads/back.jpg",
+        )
+        self.assertEqual(
+            template_response.call_args.args[1]["crop_image_slot"],
+            "back",
+        )
+
+    async def test_single_card_crop_rejects_an_image_not_owned_by_the_card(self):
+        card = SimpleNamespace(
+            id=12,
+            owner_id="owner-uuid",
+            name="Charizard",
+            display_name="Charizard ex",
+            front_img="uploads/front.jpg",
+            picture_path="uploads/front.jpg",
+            back_img="uploads/back.jpg",
+            gallery=[],
+        )
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalar_one_or_none=MagicMock(return_value=card)
+                )
+            )
+        )
+
+        with (
+            patch.object(
+                main,
+                "get_owned_card_group",
+                new=AsyncMock(return_value=None),
+            ),
+            patch.object(
+                main,
+                "_resolve_grid_asset_path",
+                side_effect=lambda path: Path("/static") / path if path else None,
+            ),
+        ):
+            with self.assertRaises(main.HTTPException) as error:
+                await main.crop_card_page(
+                    request=object(),
+                    card_id=12,
+                    image_path="uploads/another-card.jpg",
+                    db=db,
+                    current_user=SimpleNamespace(id="owner-uuid"),
+                )
+
+        self.assertEqual(error.exception.status_code, 404)
+
+    def test_edit_page_crop_link_tracks_the_selected_card_image(self):
+        browser_script = Path("static/card_image_browser.js").read_text(
+            encoding="utf-8"
+        )
+        edit_template = Path("app/templates/edit.html").read_text(encoding="utf-8")
+        crop_template = Path("app/templates/crop_cards.html").read_text(
+            encoding="utf-8"
+        )
+        crop_script = Path("static/crop_cards.js").read_text(encoding="utf-8")
+
+        self.assertIn("data-card-crop-link", edit_template)
+        self.assertIn(
+            'cropUrl.searchParams.set("image_path", selected.path)',
+            browser_script,
+        )
+        self.assertIn(
+            'cropUrl.searchParams.set("image_slot", selected.slot)',
+            browser_script,
+        )
+        self.assertIn("'/static/' ~ crop_image", crop_template)
+        self.assertIn('id="cropTargetImageSlot"', crop_template)
+        self.assertIn(
+            'body.append("image_slot", cropTargetImageSlot)',
+            crop_script,
+        )
+
     async def test_add_images_redirects_to_shared_crop_tool_and_keeps_group(self):
         selected_group = SimpleNamespace(id=42)
         db = SimpleNamespace()
