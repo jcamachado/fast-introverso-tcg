@@ -30,7 +30,14 @@
                 {% set value_value = card.value or 0 %}
                 {% set quantity_value = card.quantity %}
                 {% set rarity_value = card.rarity or '' %}
-                {% include "_card_small_fields.html" %}
+                {% set rarity_in_set_row = true %}
+                {% set holo_type_value = card.holo_type or '' %}
+                {% set holo_pattern_value = card.holo_pattern or '' %}
+                {% set stamp_value = card.stamp or '' %}
+                <div class="card-editor-modal-metadata-row">
+                    {% include "_card_small_fields.html" %}
+                    {% include "_card_holo_fields.html" %}
+                </div>
                 {% set set_name_value = card.card_set.name if card.card_set else '' %}
                 {% set set_code_value = (card.card_set.ptcgo_code or card.card_set.code) if card.card_set else '' %}
                 {% set set_total_value = card.card_set.display_card_total if card.card_set and card.card_set.display_card_total is not none else '' %}
@@ -45,15 +52,32 @@
                 {% set energy_type_1_value = card.energy_types[0] if card.energy_types else '' %}
                 {% set energy_type_2_value = card.energy_types[1] if card.energy_types and card.energy_types|length > 1 else '' %}
                 {% include "_card_combat_fields.html" %}
-                {% set holo_type_value = card.holo_type or '' %}
-                {% set holo_pattern_value = card.holo_pattern or '' %}
-                {% set stamp_value = card.stamp or '' %}
-                {% include "_card_holo_fields.html" %}
             </div>
             <div class="form-group card-editor-media">
                 {% set front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
                 <label class="form-label" for="picture">Card front image</label>
-                {% if front_image %}
+                {% if card_image_items %}
+                    <div
+                        class="card-image-browser card-editor-image-browser"
+                        data-card-image-browser
+                        data-card-images="{{ card_image_items|tojson|forceescape }}"
+                        data-card-image-alt="{{ card.display_name or card.name }}"
+                        aria-label="Images for {{ card.display_name or card.name }}"
+                    >
+                        <img
+                            src="{{ card_image_items[0].src }}"
+                            class="card-editor-image card-image-browser-main"
+                            alt="{{ card.display_name or card.name }} — {{ card_image_items[0].label }}"
+                            data-card-image-preview
+                            data-card-image
+                            tabindex="0"
+                            role="button"
+                            title="Click to enlarge"
+                            aria-label="Enlarge current card image"
+                        >
+                    </div>
+                    <p class="form-text">Browse the front, back, and extra images. Upload a new front image to replace it.</p>
+                {% elif front_image %}
                     <img
                         src="/static/{{ front_image }}"
                         class="card-editor-image"

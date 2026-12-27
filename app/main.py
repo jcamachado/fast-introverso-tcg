@@ -945,8 +945,9 @@ async def list_cards(
     for card in cards:
         front_image = get_card_front_image(card)
         card.has_image = bool(
-            front_image and os.path.exists(f"static/{front_image}")
+            front_image and _resolve_grid_asset_path(front_image) is not None
         )
+        card.image_items = get_card_image_items(card)
         card.origin_region_name = origin_region_name_for_card(
             card_type=card.card_type,
             name=card.name,
@@ -1204,6 +1205,35 @@ def _resolve_grid_asset_path(relative_path: Optional[str]) -> Optional[Path]:
     return Path(asset_path) if os.path.isfile(asset_path) else None
 
 
+def get_card_image_items(card: Card) -> list[dict[str, str]]:
+    front_image = get_card_front_image(card)
+    back_image = getattr(card, "back_img", None)
+    gallery_images = list(getattr(card, "gallery", None) or [])
+    candidates = [
+        ("Front", "front", front_image),
+        ("Back", "back", back_image),
+        *[
+            (f"Gallery {index}", "gallery", path)
+            for index, path in enumerate(gallery_images, start=1)
+        ],
+    ]
+    image_items = []
+    seen_paths = set()
+    for label, kind, path in candidates:
+        if not isinstance(path, str) or not path or path in seen_paths:
+            continue
+        if _resolve_grid_asset_path(path) is None:
+            continue
+        seen_paths.add(path)
+        image_items.append({
+            "label": label,
+            "kind": kind,
+            "path": path,
+            "src": f"/static/{path}",
+        })
+    return image_items
+
+
 def _stream_grid_file(output_file: BinaryIO) -> Iterator[bytes]:
     try:
         while chunk := output_file.read(1024 * 1024):
@@ -1274,6 +1304,8 @@ async def create_server_card_grid(
             number=card_number_for_grid(card),
             language=getattr(card, "language", None),
             set_logo_path=set_logo_for_grid(card),
+            holo_type=getattr(card, "holo_type", None),
+            holo_pattern=getattr(card, "holo_pattern", None),
         )
         for card in cards
     ]
@@ -1986,6 +2018,7 @@ async def edit_card_page(
         {
             "request": request,
             "card": card,
+            "card_image_items": get_card_image_items(card),
             "groups": groups,
             "selected_group_ids": selected_group_ids,
             "origin_region": origin_region_for_card(
@@ -2395,6 +2428,7 @@ async def edit_card(
             "front_img": get_card_front_image(card),
             "back_img": getattr(card, "back_img", None),
             "gallery": list(getattr(card, "gallery", None) or []),
+            "image_items": get_card_image_items(card),
             "has_image": bool(
                 get_card_front_image(card)
                 and os.path.exists(f"static/{get_card_front_image(card)}")
@@ -2444,6 +2478,7 @@ async def card_detail_page(
             "request": request,
             "user": current_user,
             "card": card,
+            "card_image_items": get_card_image_items(card),
             "pokemon_energy_types": POKEMON_ENERGY_TYPES,
             "group_color_text": CARD_GROUP_TEXT_COLORS,
             "origin_region": origin_region_for_card(

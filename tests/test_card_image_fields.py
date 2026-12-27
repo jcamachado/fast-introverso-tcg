@@ -108,6 +108,49 @@ class CardImageFieldsMigrationTests(unittest.TestCase):
 
 
 class CardGalleryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_card_image_browser_list_keeps_front_back_and_gallery_order(self):
+        card = SimpleNamespace(
+            front_img="uploads/front.jpg",
+            picture_path="uploads/front.jpg",
+            back_img="uploads/back.jpg",
+            gallery=["uploads/g1.jpg", "uploads/g2.jpg"],
+        )
+        with patch.object(
+            main,
+            "_resolve_grid_asset_path",
+            side_effect=lambda path: Path("/static") / path if path else None,
+        ):
+            images = main.get_card_image_items(card)
+
+        self.assertEqual(
+            [(image["kind"], image["label"]) for image in images],
+            [
+                ("front", "Front"),
+                ("back", "Back"),
+                ("gallery", "Gallery 1"),
+                ("gallery", "Gallery 2"),
+            ],
+        )
+        self.assertEqual(images[0]["src"], "/static/uploads/front.jpg")
+
+    def test_existing_card_image_views_use_shared_browse_controls(self):
+        browser_script = Path("static/card_image_browser.js").read_text(
+            encoding="utf-8"
+        )
+        for template_path in (
+            "app/templates/cards.html",
+            "app/templates/card_detail.html",
+            "app/templates/edit.html",
+        ):
+            with self.subTest(template=template_path):
+                template = Path(template_path).read_text(encoding="utf-8")
+                self.assertIn("data-card-image-browser", template)
+
+        self.assertIn("Previous image", browser_script)
+        self.assertIn("Next image", browser_script)
+        self.assertIn("Choose card image", browser_script)
+        self.assertIn("pointerdown", browser_script)
+
     async def test_gallery_lists_front_back_and_gallery_images_in_order(self):
         card = SimpleNamespace(
             id=12,

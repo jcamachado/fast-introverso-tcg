@@ -28,6 +28,17 @@ def make_card(**overrides):
     )
     for field, value in overrides.items():
         setattr(card, field, value)
+    if "image_items" not in overrides:
+        card.image_items = (
+            [{
+                "label": "Front",
+                "kind": "front",
+                "path": card.picture_path,
+                "src": f"/static/{card.picture_path}",
+            }]
+            if card.has_image and card.picture_path
+            else []
+        )
     return card
 
 
@@ -339,15 +350,20 @@ class CardListingLayoutTests(unittest.TestCase):
 
         # The energy icon <img> precedes the front image in each card item,
         # so the client grid must select the front image by attribute.
-        self.assertLess(
-            rendered.index("/static/template-imgs/energy-imgs/25px/fire.png"),
-            rendered.index("data-card-image"),
+        energy_icon = rendered.index(
+            "/static/template-imgs/energy-imgs/25px/fire.png"
         )
+        front_image = re.search(
+            r'<img[^>]*\bdata-card-image(?:\s|>)',
+            rendered,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(front_image)
+        self.assertLess(energy_icon, front_image.start())
         script = Path("static/cards.js").read_text(encoding="utf-8")
-        self.assertIn(
-            'imageElement: element.querySelector("[data-card-image]")',
-            script,
-        )
+        self.assertIn('imageElement: (', script)
+        self.assertIn('.dataset.cardImageIndex === "0"', script)
+        self.assertIn('element.querySelector("[data-card-image]")', script)
         self.assertNotIn('element.querySelector("img")', script)
 
     def test_bulk_edit_modal_can_add_selected_cards_to_a_group(self):
@@ -429,6 +445,35 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn("setLogo: card.setLogo", script)
         self.assertIn("if (card.setLogo)", effects)
         self.assertIn("context.drawImage(card.setLogo", effects)
+        self.assertIn("plaqueHeight - setLogoHeight", effects)
+        self.assertNotIn("energyIconGroups", effects)
+        self.assertNotIn("energyIcons: card.energyTypes.map", script)
+
+    def test_client_grid_includes_display_name_full_price_and_holo_pattern(self):
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        effects = Path("static/grid_effects.js").read_text(encoding="utf-8")
+
+        self.assertIn("displayName: element.dataset.cardName", script)
+        self.assertIn('data-card-holo-pattern="{{ card.holo_pattern or \'\' }}"', Path(
+            "app/templates/cards.html"
+        ).read_text(encoding="utf-8"))
+        self.assertIn('new Intl.NumberFormat("pt-BR"', effects)
+        self.assertIn("card.displayName || card.name || \"N/A\"", effects)
+        self.assertIn("const holoDetails = [card.holoType, card.holoPattern]", effects)
+        self.assertIn("detail.kind === \"name\"", effects)
+        self.assertIn("detail.text", effects)
+
+    def test_multiple_card_images_render_with_browse_controls(self):
+        rendered = render_listing([make_card()])
+        script = Path("static/card_image_browser.js").read_text(encoding="utf-8")
+
+        self.assertIn('data-card-image-browser', rendered)
+        self.assertIn('data-card-images="', rendered)
+        self.assertIn("function initializeCardImageBrowsers", script)
+        self.assertIn("card-image-browser-thumbnail", script)
+        self.assertIn("pointerdown", script)
+        self.assertIn("ArrowLeft", script)
+        self.assertIn("ArrowRight", script)
 
     def test_listing_images_and_scripts_are_loaded_progressively(self):
         cards = [make_card(id=index) for index in range(1, 6)]
@@ -441,7 +486,7 @@ class CardListingLayoutTests(unittest.TestCase):
         self.assertIn('decoding="async"', images[0])
         self.assertIn('loading="lazy"', images[4])
         self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js?v=13" defer></script>', rendered)
+        self.assertIn('<script src="/static/cards.js?v=17" defer></script>', rendered)
         self.assertIn('<script src="/static/card-inline-edit.js?v=3" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)

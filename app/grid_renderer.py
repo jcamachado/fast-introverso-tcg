@@ -39,6 +39,8 @@ class GridCard:
     number: Optional[str] = None
     language: Optional[str] = None
     set_logo_path: Optional[Path] = None
+    holo_type: Optional[str] = None
+    holo_pattern: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -867,10 +869,44 @@ def _fit_grid_detail_text(
     font: ImageFont.ImageFont,
     max_width: int,
 ) -> str:
+    if _text_width(draw, text, font) <= max_width:
+        return text
     fitted = text
     while fitted and _text_width(draw, f"{fitted}…", font) > max_width:
         fitted = fitted[:-1]
     return f"{fitted}…" if fitted != text else text
+
+
+def _format_grid_price(value: Optional[float], grid_language: str) -> str:
+    try:
+        price = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        price = None
+    if price is None or not math.isfinite(price):
+        price_text = "N/A"
+    else:
+        price_text = f"{price:,.2f}"
+        price_text = price_text.replace(",", "\0").replace(".", ",").replace("\0", ".")
+    price_label = "Price" if grid_language == "en" else "Preço"
+    return f"{price_label}: R$ {price_text}"
+
+
+def _fit_grid_font_size(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    *,
+    bold: bool,
+    starting_size: int,
+    max_width: int,
+    minimum_size: int = 8,
+) -> ImageFont.ImageFont:
+    size = max(minimum_size, starting_size)
+    while size > minimum_size:
+        font = _font(size, bold=bold)
+        if _text_width(draw, text, font) <= max_width:
+            return font
+        size -= 1
+    return _font(size, bold=bold)
 
 
 def _draw_grid_card_details(
@@ -889,80 +925,137 @@ def _draw_grid_card_details(
 
     scale = layout.scale
     language = "en" if grid_language == "en" else "pt-BR"
-    details = []
-    if card.name and not is_portuguese_card_language(card.language):
-        name_label = "Card" if language == "en" else "Carta"
-        details.append(
-            (f"{name_label}: {card.name}", max(11, round(16 * scale)), True, False)
-        )
+    name_label = "Card" if language == "en" else "Carta"
+    details = [{
+        "text": f"{name_label}: {card.name or 'N/A'}",
+        "font_size": max(11, round(16 * scale)),
+        "bold": True,
+        "outlined": False,
+        "kind": "name",
+    }]
 
-    try:
-        price = float(card.price) if card.price is not None else None
-    except (TypeError, ValueError):
-        price = None
-    if price is None or not math.isfinite(price):
-        price_text = "N/A"
-    else:
-        price_text = f"{price:,.2f}"
-        if language != "en":
-            price_text = price_text.replace(",", "\0").replace(".", ",").replace("\0", ".")
-    price_label = "Price" if language == "en" else "Preço"
-    has_set_logo = set_logo is not None
-    details.append(
-        (
-            f"{price_label}: R$ {price_text}",
-            max(15, round((28 if has_set_logo else 34) * scale)),
-            True,
-            True,
-        )
-    )
+    details.append({
+        "text": _format_grid_price(card.price, language),
+        "font_size": max(15, round(34 * scale)),
+        "bold": True,
+        "outlined": True,
+        "kind": "price",
+    })
     number_label = "Number" if language == "en" else "Número"
-    details.append(
-        (
-            f"{number_label}: {card.number or 'N/A'}",
-            max(11, round(16 * scale)),
-            False,
-            False,
-        )
+    details.append({
+        "text": f"{number_label}: {card.number or 'N/A'}",
+        "font_size": max(11, round(16 * scale)),
+        "bold": False,
+        "outlined": False,
+        "kind": "detail",
+    })
+    holo_details = " · ".join(
+        detail for detail in (card.holo_type, card.holo_pattern) if detail
     )
+    if holo_details:
+        details.append({
+            "text": f"Holo: {holo_details}",
+            "font_size": max(10, round(14 * scale)),
+            "bold": False,
+            "outlined": False,
+            "kind": "detail",
+        })
 
     draw = ImageDraw.Draw(canvas)
-    text_x = x + max(4, round(8 * scale))
-    text_right = x + layout.cell_width - max(4, round(8 * scale))
+    plaque_inset = max(4, round(8 * scale))
+    text_x = x + plaque_inset
+    text_right = x + layout.cell_width - plaque_inset
     plaque_top = y + layout.card_image_height
     plaque_height = layout.cell_height - layout.card_image_height
     logo = set_logo
+    logo_width = 0
+    logo_height = 0
     if logo is not None:
         logo_gap = max(6, round(8 * scale))
-        logo_x = text_right - logo.width
-        logo_y = plaque_top + plaque_height - logo.height - max(4, round(5 * scale))
+        logo_width = logo.width
+        logo_height = logo.height
+        logo_x = text_right - logo_width
+        logo_y = plaque_top + plaque_height - logo_height - max(4, round(5 * scale))
         canvas.paste(logo, (logo_x, logo_y), logo)
-        text_right = logo_x - logo_gap
-    max_width = max(1, text_right - text_x)
-    text_y = y + layout.card_image_height + max(3, round(6 * scale))
-    for text, font_size, bold, outlined in details:
-        font = _font(font_size, bold=bold)
-        fitted = _fit_grid_detail_text(draw, text, font, max_width)
+    full_text_width = max(1, text_right - text_x)
+    name_text_width = max(
+        1,
+        full_text_width - logo_width - (max(5, round(7 * scale)) if logo else 0),
+    )
+    text_y = plaque_top + max(4, round(6 * scale))
+    for index, detail in enumerate(details):
+        detail_max_width = name_text_width if detail["kind"] == "name" else full_text_width
+        font = _fit_grid_font_size(
+            draw,
+            detail["text"],
+            bold=detail["bold"],
+            starting_size=detail["font_size"],
+            max_width=detail_max_width,
+            minimum_size=1 if detail["kind"] == "price" else 8,
+        )
+        fitted = (
+            _fit_grid_detail_text(draw, detail["text"], font, detail_max_width)
+            if detail["kind"] == "name"
+            else detail["text"]
+        )
         text_options = {
             "font": font,
             "anchor": "lt",
             "fill": (
                 "#fff4f5"
-                if outlined and grid_style is GridStyle.DOTAMENGO
-                else "#111827" if outlined else card_text_color
+                if detail["outlined"] and grid_style is GridStyle.DOTAMENGO
+                else "#111827" if detail["outlined"] else card_text_color
             ),
         }
-        if outlined:
+        if detail["outlined"]:
             text_options.update({
-                "stroke_width": max(2, round(3 * scale)),
+                "stroke_width": max(1, round(3 * scale)),
                 "stroke_fill": (
                     "#a90e24"
                     if grid_style is GridStyle.DOTAMENGO
                     else "#ffffff"
                 ),
             })
+        if (
+            detail["kind"] != "name"
+            and _text_width(draw, fitted, font) > detail_max_width
+        ):
+            stroke_width = text_options.get("stroke_width", 0)
+            bbox = draw.textbbox(
+                (0, 0),
+                fitted,
+                font=font,
+                stroke_width=stroke_width,
+                anchor="lt",
+            )
+            text_layer = Image.new(
+                "RGBA",
+                (max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])),
+                (0, 0, 0, 0),
+            )
+            text_layer_draw = ImageDraw.Draw(text_layer)
+            text_layer_draw.text(
+                (-bbox[0], -bbox[1]),
+                fitted,
+                **text_options,
+            )
+            compressed = text_layer.resize(
+                (max(1, detail_max_width), text_layer.height),
+                Image.Resampling.LANCZOS,
+            )
+            canvas.paste(compressed, (text_x, text_y), compressed)
+            compressed.close()
+            text_layer.close()
+            row_height = max(14, round(font.size * 1.18))
+            text_y += row_height + (
+                max(2, round(2 * scale)) if index == 0 else 0
+            )
+            continue
         draw.text((text_x, text_y), fitted, **text_options)
-        text_y += max(14, round(font_size * 1.18))
+        row_height = max(14, round(font.size * 1.18))
+        if index == 0:
+            row_height = max(row_height, logo_height)
+        text_y += row_height + (max(2, round(2 * scale)) if index == 0 else 0)
 
 
 def _draw_grid_card(

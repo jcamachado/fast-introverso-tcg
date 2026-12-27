@@ -174,7 +174,22 @@
             </dl>
         </div>
         <div class="col-md-5 order-1 order-md-2">
-            {% if has_image %}
+            {% if card_image_items %}
+            <div
+                class="card-image-browser card-detail-image-browser"
+                data-card-image-browser
+                data-card-images="{{ card_image_items|tojson|forceescape }}"
+                data-card-image-alt="{{ card.display_name or card.name }}"
+                aria-label="Images for {{ card.display_name or card.name }}"
+            >
+                <img
+                    class="card-detail-image card-image-browser-main"
+                    data-card-image
+                    src="{{ card_image_items[0].src }}"
+                    alt="{{ card.display_name or card.name }} — {{ card_image_items[0].label }}"
+                >
+            </div>
+            {% elif has_image %}
             <img class="card-detail-image" src="/static/{{ card_front_image }}" alt="{{ card.display_name or card.name }}">
             {% else %}
             <div class="text-muted text-center p-5 bg-light rounded">No image</div>

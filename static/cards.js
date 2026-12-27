@@ -1192,30 +1192,30 @@ async function downloadSelectedGrid(event) {
         let avatar = null;
         let cardImages = [];
         let setLogoImages = [];
-        let energyIconImages = [];
         try {
         const cards = selected.map((element, index) => ({
             name: isPortugueseCardLanguage(element.dataset.cardLanguage)
                 ? ""
                 : element.dataset.cardName,
-            displayName: isPortugueseCardLanguage(element.dataset.cardLanguage)
-                ? ""
-                : element.dataset.cardName,
+            displayName: element.dataset.cardName,
             number: formatCardSetNumber(
                 element.dataset.cardNumber,
                 element.dataset.cardSetTotal
             ),
             holoType: element.dataset.cardHoloType || "",
-            energyTypes: (element.dataset.cardEnergyTypes || "")
-                .split(",")
-                .map((value) => value.trim())
-                .filter(Boolean),
+            holoPattern: element.dataset.cardHoloPattern || "",
             price: Number(element.dataset.cardValue),
             quantity: Number(element.dataset.cardQuantity),
             condition: element.dataset.cardCondition,
             dustSeed: Number(element.dataset.id) || index + 1,
             imageSource: element.dataset.gridImage,
-            imageElement: element.querySelector("[data-card-image]"),
+            imageElement: (
+                !element.querySelector("[data-card-image-browser]")
+                || element.querySelector("[data-card-image-browser]")
+                    .dataset.cardImageIndex === "0"
+            )
+                ? element.querySelector("[data-card-image]")
+                : null,
             setLogoSource: element.dataset.cardSetLogo || element.dataset.cardSetIcon || "",
             language: element.dataset.cardLanguage || ""
         }));
@@ -1245,7 +1245,7 @@ async function downloadSelectedGrid(event) {
             profileName: shareGridButton.dataset.gridProfileName || ""
         };
         const gridEffectsPromise = cards.length <= 25
-            ? loadScriptOnce("/static/grid_effects.js?v=3")
+            ? loadScriptOnce("/static/grid_effects.js?v=6")
             : Promise.resolve();
         avatar = await loadGridImage(shareGridButton.dataset.gridAvatar);
             cardImages = await Promise.all(
@@ -1268,25 +1268,6 @@ async function downloadSelectedGrid(event) {
                 card.setLogo = setLogoBySource.get(card.setLogoSource) || null;
             });
             await gridEffectsPromise;
-        const energyIconsByType = {};
-        const gridEnergyTypes = [...new Set(
-            cards.flatMap((card) => card.energyTypes)
-        )];
-        for (const energyType of gridEnergyTypes) {
-            if (energyType === "Rainbow") {
-                const rainbowImages = await Promise.all([
-                    loadGridImage("/static/template-imgs/energy-imgs/20px/rainbow1.png"),
-                    loadGridImage("/static/template-imgs/energy-imgs/20px/rainbow2.png")
-                ]);
-                energyIconsByType[energyType] = rainbowImages.filter(Boolean);
-            } else if (KNOWN_ENERGY_TYPES.includes(energyType)) {
-                const image = await loadGridImage(
-                    `/static/template-imgs/energy-imgs/25px/${energyType.toLowerCase()}.png`
-                );
-                energyIconsByType[energyType] = image ? [image] : [];
-            }
-        }
-        energyIconImages = Object.values(energyIconsByType).flat();
         const sourceCellWidths = cardImages
             .filter(Boolean)
             .map((image) => getGridImageDimensions(image).width);
@@ -1317,9 +1298,7 @@ async function downloadSelectedGrid(event) {
                         displayName: card.displayName,
                         number: card.number,
                         holoType: card.holoType,
-                        energyIcons: card.energyTypes.map(
-                            (energyType) => energyIconsByType[energyType] || []
-                        ),
+                        holoPattern: card.holoPattern,
                         price: card.price,
                         image: cardImages[index],
                         quantity: card.quantity,
@@ -1356,7 +1335,6 @@ async function downloadSelectedGrid(event) {
         releaseGridImage(avatar);
         cardImages.forEach(releaseGridImage);
         setLogoImages.forEach(releaseGridImage);
-        energyIconImages.forEach(releaseGridImage);
         stopGridDownloadAnimation();
         gridDownloadRunning = false;
         gridCardSelectionOverride = null;
@@ -1524,6 +1502,7 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.dataset.cardOriginalName = updatedCard.name;
     cardElement.dataset.cardLanguage = updatedCard.language || "";
     cardElement.dataset.cardHoloType = updatedCard.holo_type || "";
+    cardElement.dataset.cardHoloPattern = updatedCard.holo_pattern || "";
     const updatedEnergyTypes = (updatedCard.energy_types || [])
         .filter((energyType) => typeof energyType === "string");
     cardElement.dataset.cardEnergyTypes = updatedEnergyTypes.join(",");
@@ -1634,18 +1613,38 @@ function updateCardListItem(cardElement, updatedCard) {
     cardElement.querySelector("[data-card-quantity]").textContent =
         String(updatedCard.quantity);
 
-    if (updatedCard.has_image && updatedCard.picture_path) {
-        let image = cardElement.querySelector("[data-card-image]");
-        if (!image) {
-            image = document.createElement("img");
+    const updatedImageItems = Array.isArray(updatedCard.image_items)
+        ? updatedCard.image_items
+        : [];
+    let imageBrowser = cardElement.querySelector("[data-card-image-browser]");
+    if (updatedImageItems.length) {
+        if (!imageBrowser) {
+            imageBrowser = document.createElement("div");
+            imageBrowser.className = "card-image-browser card-list-image-browser";
+            imageBrowser.dataset.cardImageBrowser = "";
+            imageBrowser.dataset.cardImageAlt = displayName;
+            const image = document.createElement("img");
+            image.className = "card-image-browser-main";
             image.dataset.cardImage = "";
-            image.alt = displayName;
+            image.loading = "lazy";
+            image.decoding = "async";
+            imageBrowser.append(image);
             cardElement.querySelector("[data-card-placeholder]")?.remove();
-            cardElement.querySelector(".card-heading-row")?.before(image);
+            cardElement.querySelector(".card-heading-row")?.before(imageBrowser);
         }
-        image.src = `/static/${updatedCard.picture_path}?v=${Date.now()}`;
-        image.alt = displayName;
+        imageBrowser.dataset.cardImageAlt = displayName;
+        window.updateCardImageBrowser?.(imageBrowser, updatedImageItems);
+    } else if (updatedCard.has_image && updatedCard.picture_path) {
+        const image = cardElement.querySelector("[data-card-image]");
+        if (image) {
+            image.src = `/static/${updatedCard.picture_path}?v=${Date.now()}`;
+            image.alt = displayName;
+        }
+    }
+    if (updatedCard.has_image && updatedCard.picture_path) {
         cardElement.dataset.gridImage = `/static/${updatedCard.picture_path}`;
+    } else {
+        cardElement.dataset.gridImage = "";
     }
     const valueInput = cardElement.querySelector("[data-card-value]");
     if (valueInput) {
@@ -1713,6 +1712,7 @@ async function loadCardEditor(cardId) {
         if (requestId !== cardEditorRequestId) return;
         const form = document.importNode(sourceForm, true);
         form.action = `/cards/edit/${encodeURIComponent(cardId)}`;
+        window.initializeCardImageBrowsers?.(form);
         window.initializeCardEditor?.(form);
         form.addEventListener("submit", (event) => saveCardFromEditor(event, cardId, form));
         form.querySelector('a[href="/cards"]')?.addEventListener("click", (event) => {
@@ -1741,6 +1741,7 @@ async function showUpdatedCardDetails(cardId, updatedCard) {
 
     cardEditorModalTitle.textContent = updatedCard.display_name || updatedCard.name;
     cardEditorModalContent.replaceChildren(document.importNode(details, true));
+    window.initializeCardImageBrowsers?.(cardEditorModalContent);
     cardViewShareButton.dataset.cardId = String(cardId);
     cardViewShareButton.hidden = false;
     setCardEditorStatus();
@@ -1774,6 +1775,7 @@ async function showCardDetails(cardId, cardName) {
         cardEditorModalTitle.textContent =
             page.querySelector("h1")?.textContent.trim() || cardName || "Card details";
         cardEditorModalContent.replaceChildren(document.importNode(details, true));
+        window.initializeCardImageBrowsers?.(cardEditorModalContent);
         cardViewShareButton.dataset.cardId = String(cardId);
         cardViewShareButton.hidden = false;
         setCardEditorStatus();

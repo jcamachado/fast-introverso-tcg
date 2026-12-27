@@ -21,6 +21,7 @@
             min="0"
         >
     </div>
+    {% if not rarity_in_set_row|default(false) %}
     <div class="form-group">
         <label for="rarity">Rarity{{ label_suffix|default('', true) }}</label>
         <select id="rarity" name="rarity" class="form-select">
@@ -35,4 +36,5 @@
             {% endfor %}
         </select>
     </div>
+    {% endif %}
 </div>

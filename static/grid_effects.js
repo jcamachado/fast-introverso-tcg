@@ -649,6 +649,16 @@ function fitGridText(context, text, maxWidth) {
     return `${fitted}…`;
 }
 
+function fitGridFontSize(context, text, maxWidth, startSize, minimumSize, bold) {
+    let size = Math.max(minimumSize, startSize);
+    while (size > minimumSize) {
+        context.font = `${bold ? "bold " : ""}${size}px Arial, Helvetica, sans-serif`;
+        if (context.measureText(text).width <= maxWidth) break;
+        size -= 1;
+    }
+    return size;
+}
+
 function drawGridCardDetails(context, card, x, y, layout) {
     if (!layout.showCardDetails) return;
 
@@ -656,37 +666,40 @@ function drawGridCardDetails(context, card, x, y, layout) {
     const fontSize = Math.max(11, Math.round(15 * scale));
     const price = Number(card.price);
     const gridLanguage = layout.gridLanguage === "en" ? "en" : "pt-BR";
-    const hasSetLogo = Boolean(card.setLogo);
     const localizedPrice = Number.isFinite(price)
-        ? new Intl.NumberFormat(gridLanguage === "en" ? "en-US" : "pt-BR", {
+        ? new Intl.NumberFormat("pt-BR", {
             style: "currency",
             currency: "BRL"
         }).format(price)
         : "N/A";
     const details = [];
-    if (card.name) {
-        details.push({
-            text: `${gridLanguage === "en" ? "Card" : "Carta"}: ${card.displayName || card.name}`,
-            fontSize,
-            bold: true
-        });
-    }
+    const displayName = card.displayName || card.name || "N/A";
+    details.push({
+        text: `${gridLanguage === "en" ? "Card" : "Carta"}: ${displayName}`,
+        fontSize,
+        bold: true,
+        kind: "name"
+    });
     details.push({
         text: `${gridLanguage === "en" ? "Price" : "Preço"}: ${localizedPrice}`,
-        fontSize: Math.max(15, Math.round((hasSetLogo ? 28 : 34) * scale)),
+        fontSize: Math.max(15, Math.round(34 * scale)),
         bold: true,
-        outlined: true
+        outlined: true,
+        kind: "price"
     });
     details.push({
         text: `${gridLanguage === "en" ? "Number" : "Número"}: ${card.number || "N/A"}`,
         fontSize,
-        bold: false
+        bold: false,
+        kind: "detail"
     });
-    if (card.holoType) {
+    const holoDetails = [card.holoType, card.holoPattern].filter(Boolean).join(" · ");
+    if (holoDetails) {
         details.push({
-            text: `Holo: ${card.holoType}`,
+            text: `Holo: ${holoDetails}`,
             fontSize,
-            bold: false
+            bold: false,
+            kind: "detail"
         });
     }
     context.save();
@@ -700,14 +713,15 @@ function drawGridCardDetails(context, card, x, y, layout) {
     const plaqueTop = y + layout.cardImageHeight;
     const plaqueHeight = layout.cellHeight - layout.cardImageHeight;
     let setLogoWidth = 0;
+    let setLogoHeight = 0;
     if (card.setLogo) {
         const { width, height } = getGridImageDimensions(card.setLogo);
         const scaleToFit = Math.min(
             (plaqueWidth * 0.26) / width,
-            (plaqueHeight * 0.42) / height
+            (plaqueHeight * 0.24) / height
         );
         setLogoWidth = Math.max(1, Math.round(width * scaleToFit));
-        const setLogoHeight = Math.max(1, Math.round(height * scaleToFit));
+        setLogoHeight = Math.max(1, Math.round(height * scaleToFit));
         const setLogoX = plaqueX + plaqueWidth - setLogoWidth;
         const setLogoY = plaqueTop + plaqueHeight - setLogoHeight
             - Math.max(4, Math.round(5 * scale));
@@ -719,62 +733,49 @@ function drawGridCardDetails(context, card, x, y, layout) {
         - setLogoWidth
         - logoGap;
     let textY = y + layout.cardImageHeight
-        + Math.max(14, Math.round(plaqueStyle.textTopInset * scale));
-
-    const energyIconGroups = (card.energyIcons || []).filter(
-        (images) => images && images.length
-    );
-    const iconGap = Math.max(2, Math.round(3 * scale));
-    const iconSizes = energyIconGroups.flatMap((images) =>
-        images.map((image) => {
-            const { width, height } = getGridImageDimensions(image);
-            const sourceSize = Math.max(width, height) || 25;
-            return Math.round((sourceSize === 20 ? 20 : 25) * scale);
-        })
-    );
-    const iconsWidth = iconSizes.length
-        ? iconSizes.reduce((total, size) => total + size, 0)
-            + iconGap * (iconSizes.length - 1)
-        : 0;
-    if (iconsWidth) {
-        const iconY = y + layout.cardImageHeight
-            + Math.max(3, Math.round(plaqueStyle.topInset * scale))
-            + Math.max(4, Math.round(6 * scale));
-        let iconX = plaqueX + plaqueWidth
-            - Math.max(10, Math.round(plaqueStyle.textInset * 2 * scale))
-            - iconsWidth;
-        for (const images of energyIconGroups) {
-            for (const image of images) {
-                const { width, height } = getGridImageDimensions(image);
-                const sourceSize = Math.max(width, height) || 25;
-                const size = Math.round((sourceSize === 20 ? 20 : 25) * scale);
-                context.drawImage(image, iconX, iconY, size, size);
-                iconX += size + iconGap;
-            }
-        }
-    }
+        + Math.max(4, Math.round(6 * scale));
 
     details.forEach((detail, index) => {
-        context.font = `${detail.bold ? "bold " : ""}${detail.fontSize}px Arial, Helvetica, sans-serif`;
-        const detailMaxWidth = Math.max(
-            1,
-            maxWidth - (index === 0 && iconsWidth ? iconsWidth + iconGap : 0)
+        const isName = detail.kind === "name";
+        const detailMaxWidth = maxWidth;
+        const detailFontSize = fitGridFontSize(
+            context,
+            detail.text,
+            detailMaxWidth,
+            detail.fontSize,
+            Math.max(8, Math.round(9 * scale)),
+            detail.bold
         );
-        const fittedText = fitGridText(context, detail.text, detailMaxWidth);
+        context.font = `${detail.bold ? "bold " : ""}${detailFontSize}px Arial, Helvetica, sans-serif`;
+        const fittedText = isName
+            ? fitGridText(context, detail.text, detailMaxWidth)
+            : detail.text;
+        const measuredWidth = context.measureText(fittedText).width;
+        const horizontalScale = !isName && measuredWidth > detailMaxWidth
+            ? detailMaxWidth / measuredWidth
+            : 1;
+        context.save();
+        context.translate(textX, textY);
+        context.scale(horizontalScale, 1);
         if (detail.outlined) {
             context.lineJoin = "round";
-            context.lineWidth = Math.max(2, Math.round(3 * scale));
+            context.lineWidth = Math.max(1, Math.round(3 * scale));
             context.strokeStyle = plaqueStyle.priceOutlineColor;
             context.shadowColor = plaqueStyle.priceShadowColor;
             context.shadowBlur = Math.max(1, Math.round(2 * scale));
-            context.strokeText(fittedText, textX, textY);
+            context.strokeText(fittedText, 0, 0);
             context.shadowBlur = 0;
         }
         context.fillStyle = detail.outlined
             ? plaqueStyle.priceTextColor
             : plaqueStyle.textColor;
-        context.fillText(fittedText, textX, textY);
-        textY += Math.max(14, Math.round(detail.fontSize * 1.12));
+        context.fillText(fittedText, 0, 0);
+        context.restore();
+        const rowHeight = Math.max(14, Math.round(detailFontSize * 1.12));
+        textY += index === 0
+            ? Math.max(rowHeight, setLogoHeight)
+                + Math.max(2, Math.round(2 * scale))
+            : rowHeight;
     });
     context.restore();
 }

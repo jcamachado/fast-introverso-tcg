@@ -138,7 +138,7 @@
     border-radius: 999px;
     background: #f1f5f9;
     color: #334155;
-    font-size: 0.82rem;
+    font-size: 0.84rem;
     line-height: 1.2;
 }
 
@@ -430,6 +430,69 @@
 
 .card-editor-small-fields label {
     font-size: 0.84rem;
+}
+
+#cardEditorModal .card-editor-modal-metadata-row {
+    display: grid;
+    grid-template-columns:
+        minmax(6rem, 0.9fr)
+        minmax(4.5rem, 0.65fr)
+        minmax(6rem, 0.9fr)
+        minmax(8rem, 1.3fr)
+        minmax(7rem, 1.1fr);
+    align-items: end;
+    gap: 0.45rem;
+    min-width: 0;
+}
+
+#cardEditorModal .card-editor-modal-metadata-row > .card-editor-small-fields,
+#cardEditorModal .card-editor-modal-metadata-row > .card-editor-holo-row {
+    display: contents;
+}
+
+#cardEditorModal .card-editor-modal-metadata-row > .form-group {
+    min-width: 0;
+}
+
+#cardEditorModal {
+    --modal-editor-control-height: 2.3rem;
+    --modal-editor-label-size: 0.84rem;
+}
+
+#cardEditorModal .card-editor-modal-metadata-row label,
+#cardEditorModal .card-editor-set-fields .card-editor-release-condition-row label {
+    display: block;
+    min-height: 2.2em;
+    margin-bottom: 0.2rem;
+    font-size: var(--modal-editor-label-size);
+    line-height: 1.15;
+}
+
+#cardEditorModal .card-editor-modal-metadata-row input,
+#cardEditorModal .card-editor-modal-metadata-row select,
+#cardEditorModal .card-editor-set-fields .card-editor-release-condition-row input,
+#cardEditorModal .card-editor-set-fields .card-editor-release-condition-row select {
+    box-sizing: border-box;
+    height: var(--modal-editor-control-height);
+    min-width: 0;
+    min-height: var(--modal-editor-control-height);
+    padding: 0.35rem 0.45rem;
+    font-size: 0.9rem;
+    line-height: 1.2;
+}
+
+.card-editor-release-condition-row.has-rarity {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 991.98px) {
+    #cardEditorModal .card-editor-modal-metadata-row {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .card-editor-release-condition-row.has-rarity {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .card-editor-set-row input,
@@ -807,6 +870,119 @@
 
 .card-editor-media .card-editor-image {
     margin-bottom: 0.5rem;
+}
+
+.card-image-browser {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.card-image-browser-stage {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    touch-action: pan-y;
+}
+
+.card-image-browser-main {
+    display: block;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+.card-image-browser-controls {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 0.25rem;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.card-image-browser-control {
+    display: inline-grid;
+    width: 2rem;
+    height: 2rem;
+    flex: 0 0 2rem;
+    padding: 0;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    border-radius: 50%;
+    background: rgba(17, 24, 39, 0.66);
+    color: #fff;
+    font-size: 1.4rem;
+    line-height: 1;
+    pointer-events: auto;
+}
+
+.card-image-browser-control:hover,
+.card-image-browser-control:focus-visible {
+    background: rgba(17, 24, 39, 0.9);
+}
+
+.card-image-browser-thumbnails {
+    position: absolute;
+    right: 2.6rem;
+    bottom: 0.35rem;
+    left: 2.6rem;
+    z-index: 2;
+    display: flex;
+    min-width: 0;
+    justify-content: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding: 0.25rem;
+    border-radius: 0.45rem;
+    background: rgba(17, 24, 39, 0.62);
+    pointer-events: auto;
+}
+
+.card-image-browser-counter {
+    position: absolute;
+    top: 0.35rem;
+    left: 0.35rem;
+    z-index: 2;
+    max-width: calc(100% - 0.7rem);
+    overflow: hidden;
+    padding: 0.15rem 0.4rem;
+    border-radius: 999px;
+    background: rgba(17, 24, 39, 0.62);
+    color: #fff;
+    font-size: 0.72rem;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.card-image-browser-thumbnail {
+    display: inline-grid;
+    width: 2rem;
+    height: 2.5rem;
+    flex: 0 0 2rem;
+    padding: 0.1rem;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 0.2rem;
+    background: rgba(255, 255, 255, 0.88);
+    cursor: pointer;
+}
+
+.card-image-browser-thumbnail[aria-current="true"] {
+    border: 2px solid #facc15;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7);
+}
+
+.card-image-browser-thumbnail img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 
 .card-editor-image[data-card-image-preview] {

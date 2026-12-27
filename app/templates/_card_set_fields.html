@@ -60,7 +60,7 @@
                     {% include "_language_picker.html" %}
                 </div>
             </div>
-            <div class="card-editor-release-condition-row">
+            <div class="card-editor-release-condition-row{% if rarity_in_set_row|default(false) %} has-rarity{% endif %}">
                 <div class="form-group">
                     <label for="release-year">Release year{{ label_suffix|default('', true) }}</label>
                     <input
@@ -73,6 +73,22 @@
                         value="{{ release_year_value|default('', true) }}"
                     >
                 </div>
+                {% if rarity_in_set_row|default(false) %}
+                <div class="form-group">
+                    <label for="rarity">Rarity{{ label_suffix|default('', true) }}</label>
+                    <select id="rarity" name="rarity" class="form-select">
+                        <option value="">Select a rarity</option>
+                        {% if rarity_value|default('', true) and rarity_value not in card_rarities %}
+                        <option value="{{ rarity_value }}" selected>{{ rarity_value }}</option>
+                        {% endif %}
+                        {% for rarity in card_rarities %}
+                        <option value="{{ rarity }}" {% if rarity_value|default('', true) == rarity %}selected{% endif %}>
+                            {{ rarity }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
                 <div class="form-group">
                     <label for="condition">Condition{{ label_suffix|default('', true) }}</label>
                     <select id="condition" name="condition" class="form-select card-editor-condition">

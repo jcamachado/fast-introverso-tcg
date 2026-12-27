@@ -61,6 +61,43 @@ class CardFormValueTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("width: calc(5ch + 1rem)", styles)
 
+    def test_edit_modal_places_quantity_price_rarity_and_holo_fields_together(self):
+        template = Path("app/templates/edit.html").read_text(encoding="utf-8")
+        set_fields = Path("app/templates/_card_set_fields.html").read_text(
+            encoding="utf-8"
+        )
+        small_fields_source = Path("app/templates/_card_small_fields.html").read_text(
+            encoding="utf-8"
+        )
+        styles = Path("static/card_editor.css").read_text(encoding="utf-8")
+
+        row_start = template.index('class="card-editor-modal-metadata-row"')
+        small_fields_include_index = template.index('_card_small_fields.html', row_start)
+        holo_fields = template.index('_card_holo_fields.html', row_start)
+        self.assertLess(row_start, small_fields_include_index)
+        self.assertLess(small_fields_include_index, holo_fields)
+        self.assertIn(
+            "#cardEditorModal .card-editor-modal-metadata-row {",
+            styles,
+        )
+        self.assertIn("repeat(3, minmax(0, 1fr))", styles)
+        self.assertIn("{% set rarity_in_set_row = true %}", template)
+        self.assertIn("card-editor-release-condition-row", set_fields)
+        self.assertIn("for=\"release-year\"", set_fields)
+        self.assertIn("for=\"rarity\"", set_fields)
+        self.assertIn(
+            "if not rarity_in_set_row|default(false)",
+            small_fields_source,
+        )
+        self.assertIn("font-size: 0.84rem", styles)
+        self.assertIn("font-size: 0.9rem", styles)
+        self.assertIn("--modal-editor-control-height: 2.3rem", styles)
+        self.assertIn("height: var(--modal-editor-control-height)", styles)
+        self.assertIn(
+            "#cardEditorModal .card-editor-set-fields .card-editor-release-condition-row input",
+            styles,
+        )
+
     def test_blank_optional_integer_is_none(self):
         self.assertIsNone(main.parse_optional_form_int("", "Pokédex ID"))
         self.assertIsNone(main.parse_optional_form_int(None, "Pokédex ID"))

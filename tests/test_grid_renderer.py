@@ -12,9 +12,12 @@ from pydantic import ValidationError
 from app.grid_renderer import (
     GridCard,
     MAX_CARDS_WITH_DETAILS,
+    _fit_grid_detail_text,
+    _font,
     _header_layout,
     _layout_for,
     _load_image,
+    _format_grid_price,
     create_card_grid,
     is_portuguese_card_language,
 )
@@ -24,6 +27,34 @@ from app.set_images import SET_IMAGE_DIRECTORY
 
 
 class GridRendererTests(unittest.TestCase):
+    def test_grid_detail_text_keeps_names_that_fit_without_an_ellipsis(self):
+        image = Image.new("RGB", (1, 1))
+        draw = ImageDraw.Draw(image)
+        name = "Card: Display name example"
+        font = _font(16, bold=True)
+        try:
+            width = draw.textbbox((0, 0), name, font=font)[2]
+            self.assertEqual(_fit_grid_detail_text(draw, name, font, width), name)
+            self.assertTrue(
+                _fit_grid_detail_text(draw, name, font, width - 1).endswith("…")
+            )
+        finally:
+            image.close()
+
+    def test_grid_price_always_uses_brazilian_cents_format(self):
+        self.assertEqual(
+            _format_grid_price(1234.5, "en"),
+            "Price: R$ 1.234,50",
+        )
+        self.assertEqual(
+            _format_grid_price(1234.5, "pt-BR"),
+            "Preço: R$ 1.234,50",
+        )
+        self.assertEqual(
+            _format_grid_price(None, "en"),
+            "Price: R$ N/A",
+        )
+
     def test_grid_displays_price_details_for_up_to_25_cards(self):
         self.assertEqual(MAX_CARDS_WITH_DETAILS, 25)
 
@@ -293,6 +324,8 @@ class GridRendererTests(unittest.TestCase):
                 value=0,
                 number=None,
                 language=None,
+                holo_type="Reverse Foil",
+                holo_pattern="Cosmos",
                 card_set=SimpleNamespace(
                     name="POP Series 2",
                     display_card_total=17,
@@ -352,6 +385,8 @@ class GridRendererTests(unittest.TestCase):
             rendered_cards[0].set_logo_path,
             SET_IMAGE_DIRECTORY / "POP Series 2.webp",
         )
+        self.assertEqual(rendered_cards[0].holo_type, "Reverse Foil")
+        self.assertEqual(rendered_cards[0].holo_pattern, "Cosmos")
 
 
 if __name__ == "__main__":
