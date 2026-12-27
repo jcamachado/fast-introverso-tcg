@@ -141,15 +141,17 @@ class CardGalleryTests(unittest.IsolatedAsyncioTestCase):
         browser_script = Path("static/card_image_browser.js").read_text(
             encoding="utf-8"
         )
-        for template_path in (
-            "app/templates/cards.html",
-            "app/templates/card_detail.html",
-            "app/templates/edit.html",
-        ):
-            with self.subTest(template=template_path):
-                template = Path(template_path).read_text(encoding="utf-8")
-                self.assertIn("data-card-image-browser", template)
+        detail_template = Path("app/templates/card_detail.html").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("data-card-image-browser", detail_template)
+        listing_script = Path("static/cards.js").read_text(encoding="utf-8")
+        self.assertIn("window.initializeCardImageBrowsers?.(browser)", listing_script)
 
+        edit_template = Path("app/templates/edit.html").read_text(encoding="utf-8")
+        self.assertIn("Card front", edit_template)
+        self.assertIn("Card back", edit_template)
+        self.assertIn("Card gallery", edit_template)
         self.assertIn("Previous image", browser_script)
         self.assertIn("Next image", browser_script)
         self.assertIn("Choose card image", browser_script)

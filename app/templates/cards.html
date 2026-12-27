@@ -1254,11 +1254,11 @@
         data-sort-order="{{ sort_order }}"
     >
         {% for card in cards %}
-        {% set card_front_image = card.front_img if card.front_img is defined and card.front_img else (card.picture_path if card.picture_path is defined else '') %}
         {% set card_set_artwork = set_image_urls(card.card_set.name) if card.card_set else {'logo': none, 'icon': none} %}
         <div
             class="card-item"
             data-id="{{ card.id }}"
+            data-card-position="{{ loop.index0 }}"
             data-card-type="{{ card.card_type }}"
             data-card-name="{{ card.display_name or card.name }}"
             data-card-original-name="{{ card.name }}"
@@ -1277,7 +1277,6 @@
             data-card-region="{{ card.origin_region_name or '' }}"
             data-card-pokedex-id="{{ card.pokedex_sort_id if card.pokedex_sort_id is not none else '' }}"
             data-card-group-id="{{ card.group_id if card.group_id is not none else '' }}"
-            data-grid-image="{{ '/static/' ~ card_front_image if card.has_image else '' }}"
         >
             <div class="card-top-actions">
                 <input
@@ -1326,35 +1325,7 @@
                     </button>
                 </form>
             </div>
-            {% if card.image_items %}
-                <div
-                    class="card-image-browser card-list-image-browser"
-                    data-card-image-browser
-                    data-card-images="{{ card.image_items|tojson|forceescape }}"
-                    data-card-image-alt="{{ card.display_name or card.name }}"
-                    aria-label="Images for {{ card.display_name or card.name }}"
-                >
-                    <img
-                        data-card-image
-                        src="{{ card.image_items[0].src }}"
-                        alt="{{ card.display_name or card.name }} — {{ card.image_items[0].label }}"
-                        loading="{{ 'eager' if loop.index <= 4 else 'lazy' }}"
-                        decoding="async"
-                        fetchpriority="{{ 'high' if loop.index <= 4 else 'low' }}"
-                    >
-                </div>
-            {% elif card.has_image %}
-                <img
-                    data-card-image
-                    src="/static/{{ card_front_image }}"
-                    alt="{{ card.display_name or card.name }}"
-                    loading="{{ 'eager' if loop.index <= 4 else 'lazy' }}"
-                    decoding="async"
-                    fetchpriority="{{ 'high' if loop.index <= 4 else 'low' }}"
-                >
-            {% else %}
-                <div class="placeholder" data-card-placeholder>No Image</div>
-            {% endif %}
+            <div class="placeholder" data-card-placeholder>Loading image…</div>
             
             <div class="card-heading-row">
                 <h3>
@@ -1517,6 +1488,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/cards.js?v=18" defer></script>
+<script src="/static/cards.js?v=19" defer></script>
 <script src="/static/card-inline-edit.js?v=3" defer></script>
 {% endblock %}

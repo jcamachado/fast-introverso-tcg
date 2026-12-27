@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -28,6 +29,45 @@ class CardListFilterTests(unittest.IsolatedAsyncioTestCase):
         query = str(db.execute.await_args.args[0])
         self.assertIn("nullif(cards.display_name", query)
         self.assertIn("cards.name ASC", query)
+        self.assertNotIn("cards.front_img", query)
+        self.assertNotIn("cards.back_img", query)
+        self.assertNotIn("cards.gallery", query)
+
+    async def test_card_image_api_returns_images_for_requested_owned_cards(self):
+        cards = [
+            SimpleNamespace(
+                id=8,
+                front_img="uploads/front.jpg",
+                picture_path="uploads/front.jpg",
+                back_img="uploads/back.jpg",
+                gallery=["uploads/gallery.jpg"],
+            ),
+        ]
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalars=lambda: SimpleNamespace(all=lambda: cards)
+                )
+            )
+        )
+        with patch.object(
+            main,
+            "_resolve_grid_asset_path",
+            side_effect=lambda path: Path("/static") / path if path else None,
+        ):
+            result = await main.load_card_image_batches(
+                main.CardImageBatchRequest(card_ids=[8]),
+                db,
+                SimpleNamespace(id=42),
+            )
+
+        query = str(db.execute.await_args.args[0])
+        self.assertIn("cards.owner_id = :owner_id_1", query)
+        self.assertIn("cards.id IN", query)
+        self.assertEqual(
+            [image["slot"] for image in result["images"]["8"]],
+            ["front", "back", "gallery:0"],
+        )
 
     async def test_sort_field_and_order_are_applied_to_the_card_query(self):
         db = SimpleNamespace(

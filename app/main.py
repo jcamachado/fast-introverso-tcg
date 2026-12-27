@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, inspect, func, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, load_only, selectinload
 from io import BytesIO
 import logging
 import os
@@ -221,6 +221,10 @@ class CardGridRequest(BaseModel):
     group_id: Optional[PositiveInt] = None
     description: str = Field(default="", max_length=300)
     grid_style: GridStyle = GridStyle.SANDY_GROUP
+
+
+class CardImageBatchRequest(BaseModel):
+    card_ids: List[PositiveInt] = Field(min_length=1, max_length=25)
 
 
 # Setup admin - wrap in try/except for safety
@@ -899,6 +903,9 @@ async def list_cards(
             selectinload(Card.group),
             selectinload(Card.card_set),
             selectinload(Card.pokemons_in_art),
+            defer(Card.front_img),
+            defer(Card.back_img),
+            defer(Card.gallery),
         )
         .where(Card.owner_id == current_user.id)
     )
@@ -941,13 +948,7 @@ async def list_cards(
     elif sort_by == "pokedex":
         cards = order_cards_by_pokedex(cards, sort_order == "desc")
     
-    # Add image placeholder logic
     for card in cards:
-        front_image = get_card_front_image(card)
-        card.has_image = bool(
-            front_image and _resolve_grid_asset_path(front_image) is not None
-        )
-        card.image_items = get_card_image_items(card)
         card.origin_region_name = origin_region_name_for_card(
             card_type=card.card_type,
             name=card.name,
@@ -985,6 +986,43 @@ async def list_cards(
             "card_language_flag_emojis": CARD_LANGUAGE_FLAG_EMOJIS,
         }
     )
+
+
+@cards_router.post("/api/cards/images")
+async def load_card_image_batches(
+    payload: CardImageBatchRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if len(set(payload.card_ids)) != len(payload.card_ids):
+        raise HTTPException(
+            status_code=422,
+            detail="Card IDs in an image batch must be unique.",
+        )
+
+    result = await db.execute(
+        select(Card)
+        .options(
+            load_only(
+                Card.id,
+                Card.front_img,
+                Card.back_img,
+                Card.gallery,
+            )
+        )
+        .where(
+            Card.owner_id == current_user.id,
+            Card.id.in_(payload.card_ids),
+        )
+    )
+    cards = result.scalars().all()
+    return {
+        "images": {
+            str(card.id): get_card_image_items(card)
+            for card in cards
+        }
+    }
+
 
 @cards_router.post("/cards/groups")
 async def create_card_group(

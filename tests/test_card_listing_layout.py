@@ -364,23 +364,15 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_client_grid_uses_card_image_not_energy_icon(self):
         rendered = render_listing([make_card()])
 
-        # The energy icon <img> precedes the front image in each card item,
-        # so the client grid must select the front image by attribute.
         energy_icon = rendered.index(
             "/static/template-imgs/energy-imgs/25px/fire.png"
         )
-        front_image = re.search(
-            r'<img[^>]*\bdata-card-image(?:\s|>)',
-            rendered,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(front_image)
-        self.assertLess(energy_icon, front_image.start())
+        placeholder = rendered.index('data-card-placeholder')
+        self.assertLess(energy_icon, placeholder)
+        self.assertNotIn("uploads/charizard.jpg", rendered)
         script = Path("static/cards.js").read_text(encoding="utf-8")
-        self.assertIn('imageElement: (', script)
-        self.assertIn('.dataset.cardImageIndex === "0"', script)
-        self.assertIn('element.querySelector("[data-card-image]")', script)
-        self.assertNotIn('element.querySelector("img")', script)
+        self.assertIn('const frontImage = imageItems.find((item) => item?.slot === "front")', script)
+        self.assertIn("cardElement.dataset.gridImage = frontImage.src", script)
 
     def test_bulk_edit_modal_can_add_selected_cards_to_a_group(self):
         rendered = render_listing(
@@ -482,30 +474,43 @@ class CardListingLayoutTests(unittest.TestCase):
     def test_multiple_card_images_render_with_browse_controls(self):
         rendered = render_listing([make_card()])
         script = Path("static/card_image_browser.js").read_text(encoding="utf-8")
+        cards_script = Path("static/cards.js").read_text(encoding="utf-8")
 
-        self.assertIn('data-card-image-browser', rendered)
-        self.assertIn('data-card-images="', rendered)
+        self.assertIn('data-card-placeholder', rendered)
+        self.assertNotIn('data-card-image-browser', rendered)
         self.assertIn("function initializeCardImageBrowsers", script)
         self.assertIn("card-image-browser-thumbnail", script)
         self.assertIn("pointerdown", script)
         self.assertIn("ArrowLeft", script)
         self.assertIn("ArrowRight", script)
+        self.assertIn('fetch("/api/cards/images"', cards_script)
+        self.assertIn("window.initializeCardImageBrowsers?.(browser)", cards_script)
 
     def test_listing_images_and_scripts_are_loaded_progressively(self):
         cards = [make_card(id=index) for index in range(1, 6)]
         rendered = render_listing(cards)
-        images = re.findall(r"<img\s+[^>]*data-card-image[^>]*>", rendered, re.DOTALL)
+        cards_script = Path("static/cards.js").read_text(encoding="utf-8")
 
-        self.assertEqual(len(images), 5)
-        self.assertIn('loading="eager"', images[0])
-        self.assertIn('fetchpriority="high"', images[0])
-        self.assertIn('decoding="async"', images[0])
-        self.assertIn('loading="lazy"', images[4])
-        self.assertIn('fetchpriority="low"', images[4])
-        self.assertIn('<script src="/static/cards.js?v=18" defer></script>', rendered)
+        self.assertEqual(rendered.count('data-card-placeholder'), 5)
+        self.assertNotIn('data-card-image-browser', rendered)
+        self.assertIn("const CARD_IMAGE_BATCH_SIZE = 25", cards_script)
+        self.assertIn("Math.floor(position / CARD_IMAGE_BATCH_SIZE)", cards_script)
+        self.assertIn('rootMargin: "400px 0px"', cards_script)
+        self.assertIn("cards.forEach((card) => observer.observe(card))", cards_script)
+        self.assertIn('image.loading = Number(cardElement.dataset.cardPosition) < 4', cards_script)
+        self.assertIn('image.fetchPriority = Number(cardElement.dataset.cardPosition) < 4', cards_script)
+        self.assertIn('<script src="/static/cards.js?v=19" defer></script>', rendered)
         self.assertIn('<script src="/static/card-inline-edit.js?v=3" defer></script>', rendered)
         self.assertNotIn('<script src="/static/grid_effects.js"', rendered)
         self.assertNotIn('<script src="/static/card_editor.js"', rendered)
+
+    def test_listing_filters_initialize_before_nonblocking_image_batches(self):
+        script = Path("static/cards.js").read_text(encoding="utf-8")
+        filter_initialization = script.rindex("applyCardTypeFilter();")
+        image_loading = script.rindex("void loadCardImagesInBatches();")
+
+        self.assertLess(filter_initialization, image_loading)
+        self.assertNotIn("await loadCardImagesInBatches()", script)
 
     def test_grid_control_uses_custom_text_instead_of_group_description(self):
         rendered = render_listing([make_card()])

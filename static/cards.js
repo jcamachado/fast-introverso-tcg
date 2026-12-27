@@ -42,6 +42,7 @@ const priceFilterValue = document.getElementById("priceFilterValue");
 const cardNameSearch = document.getElementById("cardNameSearch");
 const pokemonRegionFilter = document.getElementById("pokemonRegionFilter");
 const hideZeroQuantityFilter = document.getElementById("hideZeroQuantityFilter");
+const CARD_IMAGE_BATCH_SIZE = 25;
 
 function saveCardListFilters() {
     try {
@@ -291,6 +292,123 @@ function applyCardTypeFilter() {
         cardTypeFilterEmpty.hidden = visibleCount > 0 || !hasCards;
     }
     updateSelectionActions();
+}
+
+function attachCardImages(cardElement, imageItems) {
+    cardElement.dataset.gridImage = "";
+    if (!Array.isArray(imageItems) || !imageItems.length) {
+        const placeholder = cardElement.querySelector("[data-card-placeholder]");
+        if (placeholder) placeholder.textContent = "No Image";
+        return;
+    }
+
+    const frontImage = imageItems.find((item) => item?.slot === "front");
+    if (frontImage?.src) cardElement.dataset.gridImage = frontImage.src;
+
+    const browser = document.createElement("div");
+    browser.className = "card-image-browser card-list-image-browser";
+    browser.dataset.cardImageBrowser = "";
+    browser.dataset.cardImages = JSON.stringify(imageItems);
+    browser.dataset.cardImageAlt = cardElement.dataset.cardName || "Card";
+    browser.setAttribute(
+        "aria-label",
+        `Images for ${cardElement.dataset.cardName || "card"}`
+    );
+
+    const image = document.createElement("img");
+    image.dataset.cardImage = "";
+    image.alt = "";
+    image.loading = Number(cardElement.dataset.cardPosition) < 4
+        ? "eager"
+        : "lazy";
+    image.decoding = "async";
+    image.fetchPriority = Number(cardElement.dataset.cardPosition) < 4
+        ? "high"
+        : "low";
+    browser.append(image);
+
+    cardElement.querySelector("[data-card-placeholder]")?.replaceWith(browser);
+    window.initializeCardImageBrowsers?.(browser);
+}
+
+async function loadCardImageBatch(batch, start) {
+    try {
+        const response = await fetch("/api/cards/images", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                card_ids: batch.map((card) => Number(card.dataset.id))
+            })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+            throw new Error(result.detail || "Could not load card images.");
+        }
+        for (const card of batch) {
+            attachCardImages(card, result.images?.[card.dataset.id] || []);
+        }
+    } catch (error) {
+        batch.forEach((card) => {
+            const placeholder = card.querySelector("[data-card-placeholder]");
+            if (placeholder) placeholder.textContent = "Image unavailable";
+        });
+        console.error(
+            `Could not load card images ${start}–${start + batch.length - 1}.`,
+            error
+        );
+    }
+}
+
+function loadCardImagesInBatches() {
+    const cards = Array.from(cardGrid.querySelectorAll(".card-item"));
+    if (!cards.length) return;
+
+    const requestedBatches = new Set();
+    let observer = null;
+    function requestBatchForCard(card) {
+        const position = Number(card.dataset.cardPosition);
+        const start = Math.floor(position / CARD_IMAGE_BATCH_SIZE)
+            * CARD_IMAGE_BATCH_SIZE;
+        if (requestedBatches.has(start)) return;
+        requestedBatches.add(start);
+
+        const batch = cards.filter((candidate) => {
+            const cardPosition = Number(candidate.dataset.cardPosition);
+            return cardPosition >= start
+                && cardPosition < start + CARD_IMAGE_BATCH_SIZE;
+        });
+        batch.forEach((candidate) => observer?.unobserve(candidate));
+        void loadCardImageBatch(batch, start);
+    }
+
+    if (!("IntersectionObserver" in window)) {
+        const loadNearCards = () => {
+            for (const card of cards) {
+                const bounds = card.getBoundingClientRect();
+                if (
+                    bounds.top <= window.innerHeight + 400
+                    && bounds.bottom >= -400
+                ) {
+                    requestBatchForCard(card);
+                }
+            }
+        }
+
+        window.addEventListener("scroll", loadNearCards, { passive: true });
+        window.addEventListener("resize", loadNearCards);
+        loadNearCards();
+        return;
+    }
+
+    observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+            if (entry.isIntersecting) requestBatchForCard(entry.target);
+        }
+    }, {
+        rootMargin: "400px 0px",
+        threshold: 0
+    });
+    cards.forEach((card) => observer.observe(card));
 }
 
 function updateGroupPickerSelection() {
@@ -1952,3 +2070,4 @@ bulkEditCardsModal.addEventListener("show.bs.modal", () => {
 bulkEditCardsForm.addEventListener("submit", bulkEditSelectedCards);
 
 applyCardTypeFilter();
+void loadCardImagesInBatches();
