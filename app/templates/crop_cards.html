@@ -344,8 +344,9 @@
                     ></span>
                 </label>
                 {% endif %}
+                {% if not crop_card %}
                 <label class="form-label small mb-1 d-block mt-2">
-                    Card type
+                    Card type for this card
                     <select
                         data-role="cardType"
                         class="form-select form-select-sm mt-1"
@@ -356,6 +357,7 @@
                         <option value="energy">Energy</option>
                     </select>
                 </label>
+                {% endif %}
                 <div class="image-item-actions">
                     <button data-role="crop" class="btn btn-sm btn-outline-primary" type="button">
                         <i class="bi bi-crop"></i>

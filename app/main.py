@@ -2296,6 +2296,21 @@ async def edit_card(
             status_code=422,
             detail="Choose up to 3 gallery images.",
         )
+    validated_gallery_uploads = []
+    for upload in gallery_uploads:
+        content = await upload.read()
+        try:
+            extension = card_image_extension(upload.content_type, content)
+        except ValueError as error:
+            raise HTTPException(status_code=415, detail=str(error)) from error
+        try:
+            await run_in_threadpool(calculate_color_value, content)
+        except ValueError as error:
+            raise HTTPException(
+                status_code=415,
+                detail="A gallery image could not be decoded safely.",
+            ) from error
+        validated_gallery_uploads.append((content, extension))
 
     # Handle image upload
     if picture and picture.filename:
@@ -2356,23 +2371,7 @@ async def edit_card(
 
     old_gallery_images = list(getattr(card, "gallery", None) or [])
     new_gallery_paths = []
-    if gallery_uploads:
-        validated_gallery_uploads = []
-        for upload in gallery_uploads:
-            content = await upload.read()
-            try:
-                extension = card_image_extension(upload.content_type, content)
-            except ValueError as error:
-                raise HTTPException(status_code=415, detail=str(error)) from error
-            try:
-                await run_in_threadpool(calculate_color_value, content)
-            except ValueError as error:
-                raise HTTPException(
-                    status_code=415,
-                    detail="A gallery image could not be decoded safely.",
-                ) from error
-            validated_gallery_uploads.append((content, extension))
-
+    if validated_gallery_uploads:
         os.makedirs("static/uploads", exist_ok=True)
         try:
             for content, extension in validated_gallery_uploads:

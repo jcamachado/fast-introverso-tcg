@@ -101,24 +101,15 @@ class CardCropWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.status_code, 404)
 
     def test_edit_page_crop_link_tracks_the_selected_card_image(self):
-        browser_script = Path("static/card_image_browser.js").read_text(
-            encoding="utf-8"
-        )
         edit_template = Path("app/templates/edit.html").read_text(encoding="utf-8")
         crop_template = Path("app/templates/crop_cards.html").read_text(
             encoding="utf-8"
         )
         crop_script = Path("static/crop_cards.js").read_text(encoding="utf-8")
 
-        self.assertIn("data-card-crop-link", edit_template)
-        self.assertIn(
-            'cropUrl.searchParams.set("image_path", selected.path)',
-            browser_script,
-        )
-        self.assertIn(
-            'cropUrl.searchParams.set("image_slot", selected.slot)',
-            browser_script,
-        )
+        self.assertIn("&amp;image_slot=front", edit_template)
+        self.assertIn("&amp;image_slot=back", edit_template)
+        self.assertIn("image.slot|urlencode", edit_template)
         self.assertIn("'/static/' ~ crop_image", crop_template)
         self.assertIn('id="cropTargetImageSlot"', crop_template)
         self.assertIn(
@@ -159,9 +150,11 @@ class CardCropWorkflowTests(unittest.IsolatedAsyncioTestCase):
         template = Path("app/templates/crop_cards.html").read_text(encoding="utf-8")
 
         self.assertIn('data-role="cardType"', template)
+        self.assertIn("Card type for this card", template)
         self.assertIn('<option value="pokemon" selected>Pokémon</option>', template)
         self.assertIn('<option value="trainer">Trainer</option>', template)
         self.assertIn('<option value="energy">Energy</option>', template)
+        self.assertGreaterEqual(template.count("{% if not crop_card %}"), 2)
         self.assertIn('cardType: "pokemon"', script)
         self.assertIn("item.cardType = elements.cardType.value", script)
         self.assertIn('"card_types"', script)

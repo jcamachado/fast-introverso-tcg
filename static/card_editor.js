@@ -734,29 +734,11 @@
             );
             if (!nameField) continue;
             input.addEventListener("change", () => {
-                const file = input.files && input.files[0];
-                nameField.value = file ? file.name : "";
+                nameField.value = Array.from(input.files || [])
+                    .map((file) => file.name)
+                    .join(", ");
             });
         }
-    }
-
-    function initializeCardBackUpload(root) {
-        const addBackButton = root.querySelector("#addCardBackButton");
-        const backUpload = root.querySelector("[data-card-back-upload]");
-        const backInput = backUpload?.querySelector(
-            "[data-card-back-upload-input]"
-        );
-        if (!addBackButton || !backUpload || !backInput) return;
-
-        addBackButton.addEventListener("click", () => {
-            backUpload.hidden = false;
-        });
-        addBackButton.addEventListener("keydown", (event) => {
-            if (event.key !== "Enter" && event.key !== " ") return;
-            event.preventDefault();
-            backUpload.hidden = false;
-            backInput.click();
-        });
     }
 
     const LOWERCASE_CARD_NAME_WORDS = new Set([
@@ -989,7 +971,6 @@
         initializeEnergyPickers(root);
         initializeImagePreview(root);
         initializeImageUpload(root);
-        initializeCardBackUpload(root);
         initializeCardFilenameDetection(root);
 
         const cardTypeSelect = root.querySelector("#card-type");

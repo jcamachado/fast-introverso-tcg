@@ -77,6 +77,53 @@ def form_values(**overrides):
 
 
 class CardBackImageUploadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_edit_card_replaces_gallery_with_multiple_uploaded_images(self):
+        card = card_fields(
+            picture_path="uploads/front.jpg",
+            back_img="uploads/back.jpg",
+            gallery=["uploads/old-gallery.jpg"],
+        )
+        db = SimpleNamespace(
+            execute=AsyncMock(
+                return_value=SimpleNamespace(
+                    scalar_one_or_none=lambda: card
+                )
+            ),
+            commit=AsyncMock(),
+        )
+
+        with tempfile.TemporaryDirectory() as temp_dir, working_directory(temp_dir):
+            old_gallery = Path("static/uploads/old-gallery.jpg")
+            old_gallery.parent.mkdir(parents=True)
+            old_gallery.write_bytes(b"old gallery image")
+
+            with patch.object(
+                main, "get_owned_card_group", new=AsyncMock(return_value=None)
+            ):
+                response = await main.edit_card(
+                    request=SimpleNamespace(headers={"accept": "application/json"}),
+                    card_id=12,
+                    name="Updated card",
+                    quantity=1,
+                    value=0.0,
+                    picture=None,
+                    back_picture=None,
+                    gallery_pictures=[image_upload("JPEG"), image_upload("PNG")],
+                    db=db,
+                    current_user=SimpleNamespace(id=7),
+                    **form_values(),
+                )
+
+            self.assertEqual(len(response["gallery"]), 2)
+            self.assertEqual(response["gallery"], card.gallery)
+            self.assertTrue(
+                all((Path("static") / path).is_file() for path in card.gallery)
+            )
+            self.assertFalse(old_gallery.exists())
+            self.assertEqual(card.picture_path, "uploads/front.jpg")
+            self.assertEqual(card.back_img, "uploads/back.jpg")
+            db.commit.assert_awaited_once()
+
     async def test_edit_card_saves_back_image_and_replaces_old_back(self):
         card = card_fields(back_img="uploads/old-back.jpg")
         db = SimpleNamespace(

@@ -63,7 +63,7 @@ class CardImagePreviewTests(unittest.TestCase):
     def test_no_preview_trigger_without_an_image(self):
         rendered = render_edit(make_card(None))
 
-        self.assertIn("No image yet.", rendered)
+        self.assertIn("No front image yet.", rendered)
         self.assertNotIn("data-card-image-preview", rendered)
         self.assertNotIn("data-card-back-preview", rendered)
 
@@ -78,29 +78,32 @@ class CardImagePreviewTests(unittest.TestCase):
         self.assertIn("max-width: calc(100vw", styles)
         self.assertIn("max-height: calc(100dvh", styles)
 
-    def test_edit_form_uploads_the_front_image_and_lists_add_back_action(self):
+    def test_edit_form_has_separate_front_back_and_multi_image_gallery_fields(self):
         rendered = render_edit(make_card("uploads/card.jpg"))
         script = Path("static/card_editor.js").read_text(encoding="utf-8")
         styles = Path("static/card_editor.css").read_text(encoding="utf-8")
 
-        self.assertIn("Upload Card Front", rendered)
+        self.assertIn("Card front", rendered)
+        self.assertIn("Upload front image", rendered)
         self.assertIn('id="pictureFileName"', rendered)
         self.assertIn('value="card.jpg"', rendered)
-        self.assertIn('id="addCardBackButton"', rendered)
+        self.assertIn("Card back", rendered)
         self.assertIn('for="backPicture"', rendered)
-        self.assertIn("Add Card Back", rendered)
-        self.assertIn("Upload Card Back", rendered)
+        self.assertIn("Upload back image", rendered)
         self.assertIn('id="backPicture"', rendered)
         self.assertIn('name="back_picture"', rendered)
         self.assertIn('id="backPictureFileName"', rendered)
-        self.assertIn("data-card-back-upload", rendered)
+        self.assertIn("Card gallery", rendered)
+        self.assertIn('id="galleryPictures"', rendered)
+        self.assertIn('name="gallery_pictures"', rendered)
+        self.assertIn("multiple", rendered)
+        self.assertIn("Uploading replaces the current gallery", rendered)
         self.assertNotIn("data-card-back-preview", rendered)
         self.assertIn("initializeImageUpload", script)
-        self.assertIn("initializeCardBackUpload", script)
+        self.assertIn("Array.from(input.files || [])", script)
+        self.assertIn('.join(", ")', script)
         self.assertIn("data-card-image-upload-name", script)
-        self.assertIn("backUpload.hidden = false", script)
-        self.assertIn('addBackButton.addEventListener("keydown"', script)
-        self.assertIn(".card-editor-back-upload .input-group", styles)
+        self.assertIn(".card-editor-gallery-image", styles)
         self.assertIn("width: 100%", styles)
 
 
